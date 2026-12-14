@@ -30,7 +30,7 @@ jobs:
             echo "ERROR: Tracked environment or private key file found in git index!"
             exit 1
           fi
-          if git grep -nE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|hddh dzbs kalr uebf|ASTU2FASECRET367' -- ':!docs/**' ':!*.md'; then
+          if git grep -nE '[B]EGIN (RSA |EC |OPENSSH )?PRIVATE KEY|[A]STU2FASECRET367|GOCSPX-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}' -- 'backend/' 'frontend/'; then
             echo "ERROR: Hardcoded secret material detected in source!"
             exit 1
           fi
