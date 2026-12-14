@@ -32,16 +32,36 @@ api.interceptors.response.use(
         const refreshToken = localStorage.getItem(config.auth.refreshStorageKey);
         if (refreshToken) {
           const response = await axios.post(`${config.apiUrl}/auth/refresh`, { refreshToken });
-          const { token } = response.data;
-          localStorage.setItem(config.auth.storageKey, token);
-          originalRequest.headers.Authorization = `Bearer ${token}`;
-          return api(originalRequest);
+          const accessToken = response.data?.data?.accessToken || response.data?.token;
+          const nextRefreshToken = response.data?.data?.refreshToken;
+          if (accessToken) {
+            localStorage.setItem(config.auth.storageKey, accessToken);
+            if (nextRefreshToken) {
+              localStorage.setItem(config.auth.refreshStorageKey, nextRefreshToken);
+            }
+            originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+            return api(originalRequest);
+          }
+          throw new Error('Refresh response missing token');
+        } else {
+          localStorage.removeItem(config.auth.storageKey);
+          localStorage.removeItem(config.auth.refreshStorageKey);
+          localStorage.removeItem(config.auth.userStorageKey);
+          localStorage.removeItem('astu_ams_user_role');
+          window.dispatchEvent(new Event('astu-auth-changed'));
+          if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+            window.location.href = '/login';
+          }
         }
       } catch {
         localStorage.removeItem(config.auth.storageKey);
         localStorage.removeItem(config.auth.refreshStorageKey);
         localStorage.removeItem(config.auth.userStorageKey);
-        window.location.href = '/login';
+        localStorage.removeItem('astu_ams_user_role');
+        window.dispatchEvent(new Event('astu-auth-changed'));
+        if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+          window.location.href = '/login';
+        }
       }
     }
 
@@ -82,6 +102,9 @@ export async function upload<T>(url: string, formData: FormData): Promise<T> {
 }
 
 export async function download(url: string, filename: string): Promise<void> {
+  if (/^https?:\/\//i.test(url) && !url.startsWith(config.apiUrl)) {
+    throw new Error('Blocked unsafe external download URL');
+  }
   const response = await api.get(url, { responseType: 'blob' });
   const blob = new Blob([response.data]);
   const link = document.createElement('a');

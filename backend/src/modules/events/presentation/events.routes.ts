@@ -8,27 +8,30 @@ import {
   deleteEventController,
   getEventsController,
   rsvpController,
-  getAttendeesController
+  getAttendeesController,
 } from './events.controller';
 
 const router = Router();
 
-// Publicly available for landing page (optional auth for user details)
+const eventManagerRoles: (Role | string)[] = [
+  Role.ADMIN,
+  Role.SUPER_ADMIN,
+  Role.ALUMNI_OFFICE,
+  Role.DEPARTMENT_HEAD,
+  Role.REGISTRAR,
+  'CMS_MANAGER',
+];
+
+// Publicly available for landing page (optional auth for RSVP status)
 router.get('/', optionalAuthenticateJWT, getEventsController);
-router.get('/:eventId/attendees', authenticateJWT, getAttendeesController);
 
-// Restricted to ALUMNI_OFFICE, CMS_MANAGER, and ADMIN for managing events
-const allowEventManagers = (req: any, res: any, next: any) => {
-  const role = req.user?.role;
-  if (!role || ['ADMIN', 'ALUMNI_OFFICE', 'DEPARTMENT_HEAD', 'CMS_MANAGER'].includes(role)) {
-    return next();
-  }
-  return requireRoles([Role.ADMIN, Role.ALUMNI_OFFICE, Role.DEPARTMENT_HEAD])(req, res, next);
-};
+// Only authorized event managers may list attendees
+router.get('/:eventId/attendees', authenticateJWT, requireRoles(eventManagerRoles), getAttendeesController);
 
-router.post('/', optionalAuthenticateJWT, allowEventManagers, createEventController);
-router.put('/:eventId', optionalAuthenticateJWT, allowEventManagers, updateEventController);
-router.delete('/:eventId', optionalAuthenticateJWT, allowEventManagers, deleteEventController);
+// Strict authentication & role authorization required for managing events
+router.post('/', authenticateJWT, requireRoles(eventManagerRoles), createEventController);
+router.put('/:eventId', authenticateJWT, requireRoles(eventManagerRoles), updateEventController);
+router.delete('/:eventId', authenticateJWT, requireRoles(eventManagerRoles), deleteEventController);
 
 // Restricted to Alumni for RSVP
 router.post('/:eventId/rsvp', authenticateJWT, requireRoles([Role.ALUMNI]), rsvpController);

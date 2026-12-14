@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
+import { escapeHtml } from '../../../utils/security';
 import { createPortal } from 'react-dom';
 import {
   BarChart3,
@@ -210,7 +211,7 @@ export default function ReportsCenter() {
           <div style="max-width: 480px; margin: 0 auto; background: #ffffff; padding: 32px; border-radius: 16px; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
             <div style="font-size: 32px; margin-bottom: 12px;">📊</div>
             <h2 style="margin: 0 0 8px 0; font-size: 18px; font-weight: 800; color: #003580;">Compiling ASTU Institutional PDF Report...</h2>
-            <p style="margin: 0; font-size: 13px; color: #64748b; font-weight: 500;">Fetching official records for <strong>${report.title}</strong> from system registry...</p>
+            <p style="margin: 0; font-size: 13px; color: #64748b; font-weight: 500;">Fetching official records for <strong>${escapeHtml(report.title)}</strong> from system registry...</p>
           </div>
         </div>
       `);
@@ -261,7 +262,7 @@ export default function ReportsCenter() {
             <div style="max-width: 480px; margin: 0 auto; background: #ffffff; padding: 32px; border-radius: 16px; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
               <div style="font-size: 32px; margin-bottom: 12px;">📄</div>
               <h2 style="margin: 0 0 8px 0; font-size: 18px; font-weight: 800; color: #003580;">Compiling Custom Institutional PDF Report...</h2>
-              <p style="margin: 0; font-size: 13px; color: #64748b; font-weight: 500;">Processing institutional records for <strong>${selectedReportType}</strong>...</p>
+              <p style="margin: 0; font-size: 13px; color: #64748b; font-weight: 500;">Processing institutional records for <strong>${escapeHtml(selectedReportType)}</strong>...</p>
             </div>
           </div>
         `);

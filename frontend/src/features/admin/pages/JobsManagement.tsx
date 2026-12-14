@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { openAuthenticatedUpload } from '../../../utils/security';
 import {
   Bar,
   BarChart,
@@ -1628,7 +1629,9 @@ export default function JobsManagement() {
                   type="button"
                   onClick={() => {
                     if (selectedAppModal.resumeUrl) {
-                      window.open(getFullUrl(selectedAppModal.resumeUrl), '_blank');
+                      openAuthenticatedUpload(selectedAppModal.resumeUrl).catch(() =>
+                        toast.error('Unable to open protected resume attachment')
+                      );
                     } else {
                       toast.error(`No CV document uploaded for candidate ${selectedAppModal.applicant}`);
                     }

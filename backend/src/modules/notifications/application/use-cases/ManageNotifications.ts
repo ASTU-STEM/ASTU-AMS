@@ -25,9 +25,12 @@ export class GetUserNotifications {
 export class MarkAsRead {
   constructor(private readonly repo: INotificationRepository) {}
 
-  async execute(notificationId: string) {
+  async execute(notificationId: string, requestingUserId?: string) {
     const notification = await this.repo.findById(notificationId);
     if (!notification) throw new NotificationNotFoundError();
+    if (requestingUserId && notification.userId !== requestingUserId) {
+      throw new Error('Unauthorized: cannot modify another user notification');
+    }
     return await this.repo.markAsRead(notificationId);
   }
 }

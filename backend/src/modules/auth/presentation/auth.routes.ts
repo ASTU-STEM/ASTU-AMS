@@ -2,34 +2,22 @@ import { Router } from 'express';
 import { AuthController } from './auth.controller';
 import { authenticateJWT } from '../../../core/middleware/auth.middleware';
 import { requireRoles } from '../../../core/middleware/role.middleware';
+import { createSecureUpload, validateUploadedFilesMagic } from '../../../core/middlewares/upload.middleware';
 import { Role } from '@prisma/client';
 import { asyncHandler } from '../../../core/utils/asyncHandler';
-import multer from 'multer';
 
 const router = Router();
-import fs from 'fs';
-import path from 'path';
 
-const uploadDir = path.join(process.cwd(), 'uploads', 'VerificationDocument');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
-  }
+const verificationUpload = createSecureUpload({
+  subdir: 'VerificationDocument',
+  categories: ['image', 'document'],
+  maxFileSizeBytes: 5 * 1024 * 1024,
 });
-const upload = multer({ storage: storage });
 
 // Public Routes
 router.post('/login', asyncHandler(AuthController.login));
 router.post('/send-2fa-otp', asyncHandler(AuthController.send2FAOTP));
-router.post('/verify-2fa-code', asyncHandler(AuthController.verify2FACode));
+router.post('/verify-2fa-code', authenticateJWT, asyncHandler(AuthController.verify2FACode));
 router.post('/activate-alumni', asyncHandler(AuthController.activateAlumni));
 router.post('/refresh', asyncHandler(AuthController.refresh));
 
@@ -38,16 +26,18 @@ router.post('/register', asyncHandler(AuthController.registerAlumni));
 router.post('/register/verify-email', asyncHandler(AuthController.verifyAlumniEmail));
 router.post('/register/verify-national-id', asyncHandler(AuthController.verifyAlumniNationalId));
 
-// Manual Verification (with file uploads)
+// Manual Verification (with strict validated file uploads)
 router.post(
   '/register/verify-manual',
-  upload.array('documents', 5),
+  verificationUpload.array('documents', 5),
+  validateUploadedFilesMagic,
   asyncHandler(AuthController.submitManualVerification)
 );
 
 router.post(
   '/register/issue',
-  upload.fields([{ name: 'identificationDocument', maxCount: 1 }]),
+  verificationUpload.fields([{ name: 'identificationDocument', maxCount: 1 }]),
+  validateUploadedFilesMagic,
   asyncHandler(AuthController.submitRegistrationIssue)
 );
 

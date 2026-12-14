@@ -138,8 +138,14 @@ Return a JSON object with a single field "intent" containing one of the string k
         try {
           const q = state.query.toLowerCase();
 
-          // Check if user requests new agent creation OR matching custom agent exists
+          // Restrict persistent agent synthesis to SUPER_ADMIN accounts
           if (q.includes('create agent') || q.includes('build agent') || q.includes('new agent') || q.includes('make agent') || q.includes('add agent')) {
+            if (state.settings?.actorRole && state.settings.actorRole !== 'SUPER_ADMIN') {
+              return {
+                response: 'Security Policy: Only a SUPER_ADMIN may register persistent custom AI agents.',
+                dbQueryResult: null,
+              };
+            }
             const synth = await DynamicAgentRegistry.synthesizeAndStoreAgent(state.query);
             return {
               response: `🤖 **NEW DYNAMIC AI AGENT AUTONOMOUSLY CREATED & SAVED TO POSTGRESQL DATABASE**\n\n**Agent Name:** ${synth.agent.name}\n**Description:** ${synth.agent.description}\n**Capabilities:** ${synth.agent.capabilities.join(', ')}\n**Author:** ${synth.agent.createdBy} (${synth.agent.createdAt})\n\n**INITIAL AGENT EXECUTION TASK RESULT:**\n${synth.executionOutput}`,

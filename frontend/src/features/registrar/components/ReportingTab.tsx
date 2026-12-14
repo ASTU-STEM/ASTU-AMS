@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { registrarService } from '../services/registrar.service';
+import { escapeHtml } from '../../../utils/security';
 
 interface ExportLog {
   id: string;
@@ -173,8 +174,8 @@ export const ReportingTab: React.FC<ReportingTabProps> = ({ graduates = [] }) =>
                   </div>
                 </div>
                 <div class="meta">
-                  <strong>Report Scope:</strong> ${scope}<br>
-                  <strong>Generated On:</strong> ${new Date().toLocaleString()}<br>
+                  <strong>Report Scope:</strong> ${escapeHtml(scope)}<br>
+                  <strong>Generated On:</strong> ${escapeHtml(new Date().toLocaleString())}<br>
                   <strong>Total Records:</strong> ${recordsToExport.length} Graduates
                 </div>
                 <table>
@@ -187,12 +188,12 @@ export const ReportingTab: React.FC<ReportingTabProps> = ({ graduates = [] }) =>
                     ${recordsToExport.map((g, i) => `
                       <tr>
                         <td>${i + 1}</td>
-                        <td>${g.studentId || '-'}</td>
-                        <td>${g.fullName || '-'}</td>
-                        <td>${g.department || '-'}</td>
-                        <td>${g.graduationYear || '-'}</td>
-                        <td>${g.cgpa || '-'}</td>
-                        <td>${g.status || 'Verified'}</td>
+                        <td>${escapeHtml(g.studentId || '-')}</td>
+                        <td>${escapeHtml(g.fullName || '-')}</td>
+                        <td>${escapeHtml(g.department || '-')}</td>
+                        <td>${escapeHtml(g.graduationYear || '-')}</td>
+                        <td>${escapeHtml(g.cgpa || '-')}</td>
+                        <td>${escapeHtml(g.status || 'Verified')}</td>
                       </tr>
                     `).join('')}
                   </tbody>

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { SubmitSupportTicket } from '../application/use-cases/SubmitSupportTicket';
 import prisma from '../../../core/config/db';
 import { EmailService } from '../../../core/services/EmailService';
+import { sanitizeHtml } from '../../../core/utils/security.utils';
 
 export class SupportController {
   static async submitTicket(req: Request, res: Response, next: NextFunction) {
@@ -174,12 +175,12 @@ export class SupportController {
                 <p style="margin: 4px 0 0 0; color: #93c5fd; font-size: 12px;">Ticket #${updatedTicket.id.substring(0, 8)}</p>
               </div>
               <div style="padding: 24px; color: #1e293b;">
-                <p style="margin-top: 0;">Hello <strong>${updatedTicket.fullName}</strong>,</p>
-                <p>Your support request regarding category <strong>${updatedTicket.category}</strong> has been updated by ASTU Technical Support.</p>
+                <p style="margin-top: 0;">Hello <strong>${sanitizeHtml(updatedTicket.fullName)}</strong>,</p>
+                <p>Your support request regarding category <strong>${sanitizeHtml(updatedTicket.category)}</strong> has been updated by ASTU Technical Support.</p>
                 
                 <div style="background-color: #f8fafc; padding: 16px; border-left: 4px solid #0b2a4a; border-radius: 6px; margin: 18px 0;">
-                  <p style="margin: 0 0 8px 0;"><strong>New Ticket Status:</strong> <span style="color: #0b2a4a; font-weight: bold;">${updatedTicket.status}</span></p>
-                  ${responseNotes ? `<p style="margin: 8px 0 0 0;"><strong>Support Admin Response:</strong><br/>${responseNotes.replace(/\n/g, '<br/>')}</p>` : ''}
+                  <p style="margin: 0 0 8px 0;"><strong>New Ticket Status:</strong> <span style="color: #0b2a4a; font-weight: bold;">${sanitizeHtml(updatedTicket.status)}</span></p>
+                  ${responseNotes ? `<p style="margin: 8px 0 0 0;"><strong>Support Admin Response:</strong><br/>${sanitizeHtml(responseNotes).replace(/\n/g, '<br/>')}</p>` : ''}
                 </div>
 
                 <p style="font-size: 13px; color: #64748b;">If you have further questions or need additional assistance, please feel free to submit a follow-up or reply to this notice.</p>
@@ -212,9 +213,9 @@ export class SupportController {
                   <p>The support ticket previously transferred to ICT Technical Operations has been marked as <strong>RESOLVED</strong> by ICT Admin.</p>
                   
                   <div style="background-color: #ecfdf5; padding: 16px; border-left: 4px solid #059669; border-radius: 6px; margin: 18px 0;">
-                    <p style="margin: 0 0 6px 0;"><strong>User:</strong> ${updatedTicket.fullName} (${updatedTicket.contactEmail})</p>
-                    <p style="margin: 0 0 6px 0;"><strong>Category:</strong> ${updatedTicket.category}</p>
-                    <p style="margin: 8px 0 0 0;"><strong>ICT Admin Resolution Notes:</strong><br/>${responseNotes || 'Issue solved successfully.'}</p>
+                    <p style="margin: 0 0 6px 0;"><strong>User:</strong> ${sanitizeHtml(updatedTicket.fullName)} (${sanitizeHtml(updatedTicket.contactEmail)})</p>
+                    <p style="margin: 0 0 6px 0;"><strong>Category:</strong> ${sanitizeHtml(updatedTicket.category)}</p>
+                    <p style="margin: 8px 0 0 0;"><strong>ICT Admin Resolution Notes:</strong><br/>${sanitizeHtml(responseNotes || 'Issue solved successfully.')}</p>
                   </div>
 
                   <p style="font-size: 13px; color: #64748b;">Both the ticket state in PostgreSQL and the alumni have been updated and notified.</p>
@@ -323,21 +324,21 @@ export class SupportController {
                 <p>Super Admin has transferred a support ticket requiring your technical investigation and resolution.</p>
                 
                 <div style="background-color: #eff6ff; padding: 16px; border-left: 4px solid #003580; border-radius: 6px; margin: 18px 0;">
-                  <p style="margin: 0 0 6px 0;"><strong>User Details:</strong> ${updatedTicket.fullName} (${updatedTicket.contactEmail})</p>
-                  <p style="margin: 0 0 6px 0;"><strong>Category:</strong> ${updatedTicket.category}</p>
-                  <p style="margin: 0 0 6px 0;"><strong>Last Route / Error:</strong> <code>${updatedTicket.route || '/'}</code> | <code>${updatedTicket.lastErrorCode || 'NONE'}</code></p>
+                  <p style="margin: 0 0 6px 0;"><strong>User Details:</strong> ${sanitizeHtml(updatedTicket.fullName)} (${sanitizeHtml(updatedTicket.contactEmail)})</p>
+                  <p style="margin: 0 0 6px 0;"><strong>Category:</strong> ${sanitizeHtml(updatedTicket.category)}</p>
+                  <p style="margin: 0 0 6px 0;"><strong>Last Route / Error:</strong> <code>${sanitizeHtml(updatedTicket.route || '/')}</code> | <code>${sanitizeHtml(updatedTicket.lastErrorCode || 'NONE')}</code></p>
                   <p style="margin: 10px 0 0 0; font-weight: bold; color: #1e3a8a;">Super Admin Escalation Notes:</p>
                   <blockquote style="margin: 4px 0 0 0; padding-left: 8px; font-style: italic; color: #1e293b;">
-                    "${escalationNotes || 'Needs technical inspection in ICT Portal'}"
+                    "${sanitizeHtml(escalationNotes || 'Needs technical inspection in ICT Portal')}"
                   </blockquote>
                 </div>
 
                 <div style="background-color: #f8fafc; padding: 14px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 20px;">
-                  <p style="margin: 0; font-size: 13px; color: #475569;"><strong>User Issue Description:</strong><br/>${updatedTicket.message}</p>
+                  <p style="margin: 0; font-size: 13px; color: #475569;"><strong>User Issue Description:</strong><br/>${sanitizeHtml(updatedTicket.message)}</p>
                 </div>
 
                 <div style="text-align: center;">
-                  <a href="http://localhost:5173/ict/support-tickets" style="background-color: #003580; color: #ffffff; padding: 12px 24px; text-decoration: none; font-weight: bold; border-radius: 8px; display: inline-block;">
+                  <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/ict/support-tickets" style="background-color: #003580; color: #ffffff; padding: 12px 24px; text-decoration: none; font-weight: bold; border-radius: 8px; display: inline-block;">
                     ⚙️ Open Ticket in ICT Portal
                   </a>
                 </div>

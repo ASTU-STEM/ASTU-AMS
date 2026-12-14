@@ -2,7 +2,9 @@ export type UserRole = 'ALUMNI' | 'EMPLOYER' | 'REGISTRAR' | 'DEPARTMENT_HEAD' |
 
 export interface LoginCredentials {
   emailOrStudentId: string;
-  password: string;
+  password?: string;
+  twoFactorToken?: string;
+  twoFactorCode?: string;
   rememberMe?: boolean;
 }
 

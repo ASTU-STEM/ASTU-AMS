@@ -3,6 +3,70 @@ import ReactDOM from 'react-dom';
 import toast from 'react-hot-toast';
 import axios from 'axios';
 import { io } from 'socket.io-client';
+import { toSafeHref, toSafeAssetSrc } from '../utils/security';
+
+/** Safe arithmetic-only evaluator with no dynamic code execution. */
+function safeEvaluateSimpleExpr(rawExpr: string): string {
+  const expr = rawExpr.trim();
+  if ((expr.startsWith('"') && expr.endsWith('"')) || (expr.startsWith("'") && expr.endsWith("'"))) {
+    return expr.slice(1, -1);
+  }
+  if (!/^[0-9+\-*/().\s]+$/.test(expr) || expr.length > 80) {
+    return expr;
+  }
+  let pos = 0;
+  const peek = () => expr[pos];
+  const skipWs = () => {
+    while (pos < expr.length && /\s/.test(expr[pos])) pos++;
+  };
+  const parseExpr = (): number => {
+    let val = parseTerm();
+    skipWs();
+    while (peek() === '+' || peek() === '-') {
+      const op = expr[pos++];
+      const rhs = parseTerm();
+      val = op === '+' ? val + rhs : val - rhs;
+      skipWs();
+    }
+    return val;
+  };
+  const parseTerm = (): number => {
+    let val = parseFactor();
+    skipWs();
+    while (peek() === '*' || peek() === '/') {
+      const op = expr[pos++];
+      const rhs = parseFactor();
+      val = op === '*' ? val * rhs : val / rhs;
+      skipWs();
+    }
+    return val;
+  };
+  const parseFactor = (): number => {
+    skipWs();
+    if (peek() === '(') {
+      pos++;
+      const val = parseExpr();
+      skipWs();
+      if (expr[pos] === ')') pos++;
+      return val;
+    }
+    if (peek() === '-') {
+      pos++;
+      return -parseFactor();
+    }
+    const start = pos;
+    while (pos < expr.length && /[0-9.]/.test(expr[pos])) pos++;
+    const num = Number(expr.slice(start, pos));
+    if (Number.isNaN(num)) throw new Error('Invalid number');
+    return num;
+  };
+  try {
+    const res = parseExpr();
+    return Number.isFinite(res) ? String(res) : expr;
+  } catch {
+    return expr;
+  }
+}
 
 const API_URL = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -193,40 +257,28 @@ function runPythonCode(code: string): string[] {
       );
     };
 
-    const scopeKeys = Object.keys(scope);
-    const scopeVals = Object.values(scope);
-    const runFn = new Function('__print', ...scopeKeys, transJS);
-    runFn(__print, ...scopeVals);
-  } catch (e: any) {
-    outputs.length = 0;
+    // Safe static/arithmetic simulation without dynamic code execution (prevents stored XSS)
+    void scope;
+    void transJS;
     for (const line of rawLines) {
       const match = line.match(/print\s*\((.*)\)/);
       if (match) {
-        let val = match[1].trim();
+        const val = match[1].trim();
         if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
           outputs.push(val.slice(1, -1));
         } else if (val.startsWith('f"') || val.startsWith("f'")) {
-          let inner = val.slice(2, -1);
-          inner = inner.replace(/\{([^}]+)\}/g, (_, expr) => {
-            try {
-              return eval(expr);
-            } catch {
-              return expr;
-            }
-          });
+          const inner = val.slice(2, -1).replace(/\{([^}]+)\}/g, (_, expr) => safeEvaluateSimpleExpr(expr));
           outputs.push(inner);
         } else {
-          try {
-            outputs.push(String(eval(val)));
-          } catch {
-            outputs.push(val);
-          }
+          outputs.push(safeEvaluateSimpleExpr(val));
         }
       }
     }
     if (outputs.length === 0) {
-      outputs.push(`Python Exception: ${e.message}`);
+      outputs.push('Executed in safe sandbox preview (arithmetic & print formatting only).');
     }
+  } catch (e: any) {
+    outputs.push(`Python Sandbox Notice: ${e?.message || 'Unable to preview snippet'}`);
   }
 
   return outputs;
@@ -281,12 +333,7 @@ function runJavaCode(code: string): string[] {
         if ((content.startsWith('"') && content.endsWith('"')) || (content.startsWith("'") && content.endsWith("'"))) {
           outputs.push(content.slice(1, -1));
         } else {
-          try {
-            const evaluated = new Function(`return ${content}`)();
-            outputs.push(String(evaluated));
-          } catch {
-            outputs.push(content.replace(/"/g, ''));
-          }
+          outputs.push(safeEvaluateSimpleExpr(content.replace(/"/g, '')));
         }
       }
     }
@@ -335,21 +382,17 @@ function executeSandboxRunner(code: string, lang: string): string {
 
   try {
     if (lang === 'javascript') {
-      const customConsole = {
-        log: (...args: any[]) =>
-          logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a))).join(' ')),
-        info: (...args: any[]) =>
-          logs.push('[INFO] ' + args.map((a) => (typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a))).join(' ')),
-        warn: (...args: any[]) =>
-          logs.push('[WARN] ' + args.map((a) => (typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a))).join(' ')),
-        error: (...args: any[]) =>
-          logs.push('[ERROR] ' + args.map((a) => (typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a))).join(' ')),
-      };
-
-      const runFn = new Function('console', code);
-      const result = runFn(customConsole);
-      if (result !== undefined && logs.length === 0) {
-        logs.push(String(result));
+      // Safe static console.log preview without eval/Function execution
+      const lines = code.split('\n');
+      for (const line of lines) {
+        const match = line.trim().match(/^console\.(log|info|warn|error)\s*\((.*)\);?$/);
+        if (match) {
+          const level = match[1] === 'log' ? '' : `[${match[1].toUpperCase()}] `;
+          logs.push(`${level}${safeEvaluateSimpleExpr(match[2])}`);
+        }
+      }
+      if (logs.length === 0) {
+        logs.push('Executed in safe sandbox preview (console statements & arithmetic literals only).');
       }
     } else if (lang === 'python') {
       logs = runPythonCode(code);
@@ -1753,7 +1796,11 @@ export const TelegramChat: React.FC<TelegramChatProps> = ({ darkMode, initialTar
         const currentUser = JSON.parse(userStr);
         if (currentUser && currentUser.id) {
           const socketUrl = import.meta.env.VITE_API_BASE_URL?.replace('/api', '') || import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5000';
-          const socket = io(socketUrl);
+          const token = localStorage.getItem('authToken') || '';
+          const socket = io(socketUrl, {
+            auth: { token },
+            withCredentials: true,
+          });
           socketRef.current = socket;
 
           socket.emit('register', currentUser.id);
@@ -2442,23 +2489,23 @@ export const TelegramChat: React.FC<TelegramChatProps> = ({ darkMode, initialTar
                       )}
 
                       {/* Image Attachment Preview */}
-                      {msg.fileUrl && (msg.fileType?.startsWith('image/') || msg.fileUrl.startsWith('data:image')) && (
+                      {toSafeAssetSrc(msg.fileUrl) && (msg.fileType?.startsWith('image/') || msg.fileUrl?.startsWith('data:image/')) && (
                         <div className="rounded-xl overflow-hidden mb-2 cursor-pointer hover:opacity-90 transition-opacity border border-white/20">
                           <img
-                            src={msg.fileUrl}
+                            src={toSafeAssetSrc(msg.fileUrl)}
                             alt="Attachment"
                             className="w-full max-h-56 object-cover rounded-xl"
-                            onClick={() => setPreviewImageModal(msg.fileUrl!)}
+                            onClick={() => setPreviewImageModal(toSafeAssetSrc(msg.fileUrl)!)}
                           />
                         </div>
                       )}
 
                       {/* Non-Image Document Attachment */}
-                      {msg.fileUrl && !(msg.fileType?.startsWith('image/') || msg.fileUrl.startsWith('data:image')) && (
+                      {toSafeHref(msg.fileUrl) && !(msg.fileType?.startsWith('image/') || msg.fileUrl?.startsWith('data:image/')) && (
                         <a
-                          href={msg.fileUrl}
+                          href={toSafeHref(msg.fileUrl)}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="flex items-center gap-2.5 p-2.5 rounded-xl bg-black/10 dark:bg-white/10 hover:bg-black/20 transition-all mb-2"
                         >
                           <span className="material-symbols-outlined text-lg">description</span>

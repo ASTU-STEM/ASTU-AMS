@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../../utils/security';
+
 export interface AlumniRegistration {
   id: string;
   contentId: string;
@@ -399,12 +401,12 @@ export const registrationService = {
         (r, idx) => `
         <tr>
           <td>${idx + 1}</td>
-          <td><strong>${r.fullName}</strong><br/><span style="color:#64748b; font-family:monospace; font-size:11px;">${r.studentId}</span></td>
-          <td>${r.department}<br/><span style="color:#64748b; font-size:11px;">${r.classYear}</span></td>
-          <td><strong>${r.jobTitle}</strong><br/><span style="color:#003366; font-size:11px;">${r.currentEmployer}</span></td>
-          <td><span style="padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: bold; font-size: 10px;">${r.employmentStatus}</span></td>
-          <td style="font-family:monospace; font-size:11px;">${r.registeredAt}</td>
-          <td><span style="padding: 2px 6px; border-radius: 4px; background: ${r.status === 'Confirmed' ? '#dcfce7' : '#fef3c7'}; color: ${r.status === 'Confirmed' ? '#15803d' : '#b45309'}; font-weight: bold; font-size: 10px;">${r.status}</span></td>
+          <td><strong>${escapeHtml(r.fullName)}</strong><br/><span style="color:#64748b; font-family:monospace; font-size:11px;">${escapeHtml(r.studentId)}</span></td>
+          <td>${escapeHtml(r.department)}<br/><span style="color:#64748b; font-size:11px;">${escapeHtml(r.classYear)}</span></td>
+          <td><strong>${escapeHtml(r.jobTitle)}</strong><br/><span style="color:#003366; font-size:11px;">${escapeHtml(r.currentEmployer)}</span></td>
+          <td><span style="padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: bold; font-size: 10px;">${escapeHtml(r.employmentStatus)}</span></td>
+          <td style="font-family:monospace; font-size:11px;">${escapeHtml(r.registeredAt)}</td>
+          <td><span style="padding: 2px 6px; border-radius: 4px; background: ${r.status === 'Confirmed' ? '#dcfce7' : '#fef3c7'}; color: ${r.status === 'Confirmed' ? '#15803d' : '#b45309'}; font-weight: bold; font-size: 10px;">${escapeHtml(r.status)}</span></td>
           <td>${r.accreditationVerified ? '<span style="color:#16a34a; font-weight:bold; font-size:11px;">✓ ETA Verified</span>' : '<span style="color:#94a3b8; font-size:11px;">Pending</span>'}</td>
         </tr>
       `

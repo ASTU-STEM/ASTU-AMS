@@ -1,7 +1,7 @@
 import { IUserRepository } from '../ports/IUserRepository';
-import { PrismaClient, Role } from '@prisma/client';
+import { Role } from '@prisma/client';
 import { EmailService } from '../../../../core/services/EmailService';
-
+import { generateSecureRandomPassword } from '../../../../core/utils/security.utils';
 import prisma from '../../../../core/config/db';
 
 export interface CreateAdminUserRequest {
@@ -14,13 +14,12 @@ export class CreateAdminUser {
   constructor(private userRepo: IUserRepository, private emailService: EmailService) {}
 
   async execute(req: CreateAdminUserRequest, adminId: string) {
-    const existingUser = await this.userRepo.findByEmail(req.email);
+    const existingUser = await this.userRepo.findByEmail(req.email.toLowerCase());
     if (existingUser) {
       throw new Error('Email address already in use');
     }
 
-    // Generate random 12-character temporary password
-    const tempPassword = this.generateTempPassword();
+    const tempPassword = generateSecureRandomPassword(14);
     const bcrypt = require('bcryptjs');
     const hashedPassword = await bcrypt.hash(tempPassword, 10);
 
@@ -46,17 +45,7 @@ export class CreateAdminUser {
       userId: user.id,
       email: user.email,
       role: user.role,
-      tempPassword,
       message: 'Account created. Temporary password sent to email. User must change password on first login.',
     };
-  }
-
-  private generateTempPassword(length: number = 12): string {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
-    let password = '';
-    for (let i = 0; i < length; i++) {
-      password += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return password;
   }
 }

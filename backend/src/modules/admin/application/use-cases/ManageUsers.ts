@@ -387,6 +387,9 @@ export class ManageUsers {
     let roleEnum: Role = Role.ALUMNI;
     const rLower = (data.role || '').toLowerCase().trim();
     if (rLower === 'super admin' || rLower === 'super_admin' || rLower === 'superadmin') {
+      if ((data as any).actorRole !== Role.SUPER_ADMIN) {
+        throw new Error('Only a SUPER_ADMIN may provision a SUPER_ADMIN account.');
+      }
       roleEnum = Role.SUPER_ADMIN;
     } else if (rLower === 'admin' || rLower === 'ict admin' || rLower === 'ict_admin') {
       roleEnum = Role.ADMIN;
@@ -559,7 +562,8 @@ export class ManageUsers {
     }
 
     // Standard provisioning for Staff & Corporate roles (Employer, Registrar, Dept Head, Admin)
-    const tempPassword = data.password ? data.password : 'admin-generated';
+    const { generateSecureRandomPassword } = require('../../../../core/utils/security.utils');
+    const tempPassword = data.password ? data.password : generateSecureRandomPassword(14);
     const hashedPassword = await bcrypt.hash(tempPassword, 10);
 
     const user = await prisma.user.create({
@@ -622,13 +626,16 @@ export class ManageUsers {
     return { success: true, user };
   }
 
-  async updateUserStatus(id: string, action: 'activate' | 'suspend' | 'verify') {
+  async updateUserStatus(id: string, action: 'activate' | 'suspend' | 'verify', actorRole?: string) {
     const user = await prisma.user.findUnique({
       where: { id },
       include: { alumniProfile: true, employerProfile: true }
     });
 
     if (!user) throw new Error('User not found');
+    if (user.role === Role.SUPER_ADMIN && actorRole !== Role.SUPER_ADMIN) {
+      throw new Error('Only a SUPER_ADMIN may change status of a SUPER_ADMIN account.');
+    }
 
     if (action === 'activate' || action === 'verify') {
       await prisma.user.update({
@@ -688,6 +695,10 @@ export class ManageUsers {
     });
     if (!user) throw new Error('User not found');
 
+    if (user.role === Role.SUPER_ADMIN && (data as any).actorRole !== Role.SUPER_ADMIN) {
+      throw new Error('Only a SUPER_ADMIN may modify a SUPER_ADMIN account.');
+    }
+
     const userUpdate: any = {};
     if (data.email) userUpdate.email = data.email;
     if (data.status) {
@@ -697,6 +708,9 @@ export class ManageUsers {
       let roleEnum: Role | null = null;
       const rLower = (data.role || '').toLowerCase().trim();
       if (rLower === 'super admin' || rLower === 'super_admin' || rLower === 'superadmin') {
+        if ((data as any).actorRole !== Role.SUPER_ADMIN) {
+          throw new Error('Privilege escalation blocked: only a SUPER_ADMIN may assign the SUPER_ADMIN role.');
+        }
         roleEnum = Role.SUPER_ADMIN;
       } else if (rLower === 'admin' || rLower === 'ict admin' || rLower === 'ict_admin') {
         roleEnum = Role.ADMIN;
@@ -817,18 +831,20 @@ export class ManageUsers {
     return { success: true };
   }
 
-  async bulkUpdateStatus(ids: string[], action: 'activate' | 'suspend' | 'verify') {
-    // In a real prod app we might want to do a transaction, but loop is fine for admin scale
+  async bulkUpdateStatus(ids: string[], action: 'activate' | 'suspend' | 'verify', actorRole?: string) {
     for (const id of ids) {
-      await this.updateUserStatus(id, action);
+      await this.updateUserStatus(id, action, actorRole);
     }
     return { success: true };
   }
 
-  async deleteUser(id: string) {
-    // Check if it's the last admin/super admin
+  async deleteUser(id: string, actorRole?: string) {
+    // Check if it's the last admin/super admin and enforce privilege separation
     const user = await prisma.user.findUnique({ where: { id } });
     if (user?.role === Role.SUPER_ADMIN) {
+      if (actorRole !== Role.SUPER_ADMIN) {
+        throw new Error('Only a SUPER_ADMIN may delete a SUPER_ADMIN account.');
+      }
       const superAdminCount = await prisma.user.count({ where: { role: Role.SUPER_ADMIN } });
       if (superAdminCount <= 1) {
         throw new Error('Cannot delete the last Super Admin user.');
@@ -856,17 +872,25 @@ export class ManageUsers {
     return { success: true, adminNotes: (updatedUser as any).adminNotes };
   }
 
-  async resetPassword(id: string, newPassword?: string) {
+  async resetPassword(id: string, newPassword?: string, actorRole?: string) {
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) throw new Error('User not found');
+    if (user.role === Role.SUPER_ADMIN && actorRole !== Role.SUPER_ADMIN) {
+      throw new Error('Only a SUPER_ADMIN may reset a SUPER_ADMIN password.');
+    }
 
-    const tempPassword = newPassword || `ASTU-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const { generateSecureRandomPassword, revokeUserSessionsBefore } = require('../../../../core/utils/security.utils');
+    const tempPassword = newPassword || generateSecureRandomPassword(14);
     const hashedPassword = await bcrypt.hash(tempPassword, 10);
 
     await prisma.user.update({
       where: { id },
       data: { password: hashedPassword }
     });
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    revokeUserSessionsBefore(user.id, nowSec);
+    revokeUserSessionsBefore(user.email, nowSec);
 
     try {
       let displayRole = 'User';
@@ -884,7 +908,11 @@ export class ManageUsers {
       console.error('Failed to send password reset email:', err);
     }
 
-    return { success: true, newPassword: tempPassword, email: user.email };
+    return {
+      success: true,
+      email: user.email,
+      message: 'Temporary password generated and dispatched to the user email.',
+    };
   }
 }
 

@@ -83,6 +83,19 @@ export class TechnicalOpsController {
       if (!action) {
         return res.status(400).json({ success: false, message: 'Action name is required' });
       }
+      const superAdminOnlyActions = new Set([
+        'GENERATE_API_KEY',
+        'TRIGGER_DB_BACKUP',
+        'TOGGLE_DDOS_MODE',
+        'RELOAD_FIREWALL_RULES',
+      ]);
+      const userRole = String((req as any).user?.role || '');
+      if (superAdminOnlyActions.has(String(action)) && userRole !== 'SUPER_ADMIN') {
+        return res.status(403).json({
+          success: false,
+          message: `Action '${action}' requires SUPER_ADMIN privileges.`,
+        });
+      }
       const data = await manageTechnicalOpsUseCase.executeSystemAction(action, payload);
       res.json({ success: true, data });
     } catch (error: any) {

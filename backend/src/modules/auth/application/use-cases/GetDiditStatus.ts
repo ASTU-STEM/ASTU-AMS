@@ -1,15 +1,23 @@
-import { PrismaClient, Role } from '@prisma/client';
-
+import { Role } from '@prisma/client';
 import prisma from '../../../../core/config/db';
+import { diditService } from '../../infrastructure/services/DiditService';
 
-/**
- * GetDiditStatus
- * 
- * Polls the status of a Didit verification session.
- * On first poll, it simulates "processing". On subsequent polls,
- * it performs the name matching check against AlumniProfile and
- * activates the alumni if the names match.
- */
+export function isStrongNameMatch(scannedName: string, recordName: string): boolean {
+  const normalize = (n: string) =>
+    (n || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const a = normalize(scannedName);
+  const b = normalize(recordName);
+  if (!a || !b) return false;
+  if (a === b) return true;
+
+  const scannedTokens = a.split(/\s+/).filter((t) => t.length > 1);
+  const recordTokens = b.split(/\s+/).filter((t) => t.length > 1);
+  if (recordTokens.length <= 1) return false;
+
+  const overlapCount = recordTokens.filter((t) => scannedTokens.includes(t)).length;
+  return overlapCount >= 2;
+}
+
 export class GetDiditStatus {
   async execute(sessionId: string, scannedName?: string) {
     const cacheKey = `didit_${sessionId}`;
@@ -28,19 +36,30 @@ export class GetDiditStatus {
       return { status: 'expired' as const, message: 'Session has expired.' };
     }
 
-    // First poll returns processing to simulate Didit scanning if no scannedName is supplied
-    if (sessionData.status === 'processing' && !scannedName) {
-      // Update to 'verifying' so next poll does the actual check
-      await prisma.analyticsCache.update({
-        where: { key: cacheKey },
-        data: {
-          data: { ...sessionData, status: 'verifying' },
-        },
-      });
-      return { status: 'processing' as const, message: 'Verification in progress...' };
+    let resolvedScannedName = scannedName;
+
+    // First poll returns processing; subsequent polls without explicit OCR name MUST verify with Didit cloud
+    if (!resolvedScannedName) {
+      if (sessionData.status === 'processing') {
+        await prisma.analyticsCache.update({
+          where: { key: cacheKey },
+          data: {
+            data: { ...sessionData, status: 'verifying' },
+          },
+        });
+        return { status: 'processing' as const, message: 'Verification in progress...' };
+      }
+
+      const decision = await diditService.getSessionDecision(sessionId).catch(() => null);
+      if (!decision || decision.status !== 'Approved' || !decision.fullName) {
+        return {
+          status: 'processing' as const,
+          message: 'Awaiting completed identity verification...',
+        };
+      }
+      resolvedScannedName = decision.fullName;
     }
 
-    // Do the actual name matching and activation
     const profile = await prisma.alumniProfile.findUnique({
       where: { studentId: sessionData.studentId },
       include: { user: true },
@@ -56,22 +75,11 @@ export class GetDiditStatus {
       return { status: 'success' as const, message: 'Account is already active.' };
     }
 
-    // If scannedName is passed (from Didit cloud or camera OCR), compare names
-    if (scannedName) {
-      const normalizedRecordName = profile.fullName.trim().toLowerCase();
-      const normalizedScannedName = scannedName.trim().toLowerCase();
-
-      // Check if parts of the name match (or full string contains)
-      const recordTokens = normalizedRecordName.split(/\s+/);
-      const scannedTokens = normalizedScannedName.split(/\s+/);
-      const tokenMatch = recordTokens.some(t => scannedTokens.includes(t)) || scannedTokens.some(t => recordTokens.includes(t));
-
-      if (!tokenMatch && normalizedRecordName !== normalizedScannedName) {
-        return {
-          status: 'failed' as const,
-          message: `Name on scanned National ID ("${scannedName}") does not match alumni record ("${profile.fullName}").`,
-        };
-      }
+    if (!isStrongNameMatch(resolvedScannedName, profile.fullName)) {
+      return {
+        status: 'failed' as const,
+        message: 'Name on scanned National ID does not match alumni record.',
+      };
     }
 
     const passwordHash = profile.pendingPasswordHash;
@@ -80,28 +88,26 @@ export class GetDiditStatus {
       return { status: 'failed' as const, message: 'No pending registration found.' };
     }
 
-    // Name match confirmed by Didit → activate the alumni
     const targetEmail = (profile.email || `${profile.studentId.replace(/\//g, '-')}@alumni.astu.edu.et`).toLowerCase();
-    let userId = profile.userId || profile.user?.id;
     let user: any = null;
+    const candidateUserId = profile.userId || profile.user?.id;
 
-    if (userId) {
-      user = await prisma.user.findUnique({ where: { id: userId } });
+    if (candidateUserId) {
+      user = await prisma.user.findUnique({ where: { id: candidateUserId } });
     }
-
     if (!user) {
       user = await prisma.user.findUnique({ where: { email: targetEmail } });
+    }
+
+    if (user && user.role !== Role.ALUMNI) {
+      return { status: 'failed' as const, message: 'Account email conflict detected. Contact Registrar.' };
     }
 
     if (user) {
       await prisma.user.update({
         where: { id: user.id },
-        data: {
-          isActive: true,
-          password: passwordHash,
-        },
+        data: { isActive: true, password: passwordHash },
       });
-      userId = user.id;
     } else {
       user = await prisma.user.create({
         data: {
@@ -111,10 +117,9 @@ export class GetDiditStatus {
           isActive: true,
         },
       });
-      userId = user.id;
     }
 
-    const updated = await prisma.alumniProfile.update({
+    await prisma.alumniProfile.update({
       where: { id: profile.id },
       data: {
         userId: user.id,
@@ -127,7 +132,6 @@ export class GetDiditStatus {
       },
     });
 
-    // Clean up the session
     await prisma.analyticsCache.delete({ where: { key: cacheKey } });
 
     return {

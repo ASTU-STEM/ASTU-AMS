@@ -2173,7 +2173,7 @@ const AlumniDashboard: React.FC<AlumniDashboardProps> = ({ defaultTab }) => {
                         if (targetTab) {
                           setActiveTab(targetTab);
                         } else if (link && (link.startsWith('http://') || link.startsWith('https://'))) {
-                          window.open(link, '_blank');
+                          window.open(link, '_blank', 'noopener,noreferrer');
                         }
                       }}
                       className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#003580] px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#002560] transition-all"

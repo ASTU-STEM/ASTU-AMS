@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { CandidateApplication } from '../types/employer.types';
+import { openAuthenticatedUpload } from '../../../utils/security';
 
 interface CandidateProfileModalProps {
   candidate: CandidateApplication;
@@ -31,8 +32,9 @@ export const CandidateProfileModal: React.FC<CandidateProfileModalProps> = ({
 
   const handleDownloadCV = (alumnusName: string, fileName?: string, cvUrl?: string) => {
     if (cvUrl) {
-      window.open(getFullUrl(cvUrl), '_blank');
-      toast.success(`Opening CV for ${alumnusName}`);
+      openAuthenticatedUpload(cvUrl)
+        .then(() => toast.success(`Opening CV for ${alumnusName}`))
+        .catch(() => toast.error(`Unable to access CV for ${alumnusName}`));
     } else {
       toast.success(`Simulated CV Download: "${fileName || 'resume.pdf'}" saved for ${alumnusName}.`);
     }

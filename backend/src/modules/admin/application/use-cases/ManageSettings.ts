@@ -20,10 +20,10 @@ export const DEFAULT_SETTINGS = {
     return {
       smtpHost: process.env.SMTP_HOST || 'smtp.gmail.com',
       smtpPort: String(process.env.SMTP_PORT || '465'),
-      smtpUser: process.env.SMTP_USER || 'astustun@gmail.com',
-      smtpPassword: process.env.SMTP_PASS || 'hddh dzbs kalr uebf',
+      smtpUser: process.env.SMTP_USER || '',
+      smtpPassword: process.env.SMTP_PASS || '',
       fromName: 'ASTU Alumni Management System',
-      fromEmail: process.env.SMTP_FROM || process.env.SMTP_USER || 'astustun@gmail.com',
+      fromEmail: process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@astu.edu.et',
     };
   },
   get integrations() {
@@ -37,21 +37,21 @@ export const DEFAULT_SETTINGS = {
       diditToggle: true,
 
       regApiEndpoint: process.env.REGISTRAR_API_URL || 'https://registrar.astu.edu.et/api/v1',
-      regApiKey: process.env.REGISTRAR_API_KEY || 'astu_erp_live_sec_key',
+      regApiKey: process.env.REGISTRAR_API_KEY || '',
 
       openRouterApiKey: process.env.OPENROUTER_API_KEY || '',
       openRouterModel: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
 
-      chapaSecretKey: process.env.CHAPA_SECRET_KEY || 'CHAPA_TEST_PRIV_UwuQ_bQaixYr3gDHWSXUzeYJIwUFbNe83EZLUsCf',
-      chapaPublicKey: process.env.CHAPA_PUBLIC_KEY || 'CHAPA_TEST_PUB_QtTbDIJUG_SdCp8zYvikvL3NyAcrALjfVKeO7K3e',
+      chapaSecretKey: process.env.CHAPA_SECRET_KEY || '',
+      chapaPublicKey: process.env.CHAPA_PUBLIC_KEY || '',
 
-      diditApiKey: process.env.DIDIT_API_KEY || 'fNZOouKi6YdbExgG-X2_OY7_lzjTCCl9Gwie3203Qrc',
+      diditApiKey: process.env.DIDIT_API_KEY || '',
 
-      smsGatewayUser: process.env.SMS_GATEWAY_USER || 'astu_sms',
-      smsGatewayPass: process.env.SMS_GATEWAY_PASS || 'password',
+      smsGatewayUser: process.env.SMS_GATEWAY_USER || '',
+      smsGatewayPass: process.env.SMS_GATEWAY_PASS || '',
 
-      googleClientId: process.env.GOOGLE_CLIENT_ID || 'google-client-id.apps.googleusercontent.com',
-      linkedinClientId: process.env.LINKEDIN_CLIENT_ID || 'linkedin-client-id',
+      googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+      linkedinClientId: process.env.LINKEDIN_CLIENT_ID || '',
     };
   },
   appearance: {
@@ -174,8 +174,34 @@ export class ManageSettings {
   }
 
   async updateSettings(settingsData: Record<string, any>) {
+    const existing = await this.getSettings();
+    const preserveIfMasked = (incoming: any, current: any) =>
+      typeof incoming === 'string' && incoming.includes('••••') ? current : incoming;
+
+    const sanitizedPayload: Record<string, any> = {};
+    for (const [key, value] of Object.entries(settingsData || {})) {
+      if (key === 'email' && value && typeof value === 'object') {
+        sanitizedPayload.email = {
+          ...value,
+          smtpPassword: preserveIfMasked((value as any).smtpPassword, existing.email?.smtpPassword),
+        };
+      } else if (key === 'integrations' && value && typeof value === 'object') {
+        const v = value as any;
+        sanitizedPayload.integrations = {
+          ...v,
+          regApiKey: preserveIfMasked(v.regApiKey, existing.integrations?.regApiKey),
+          openRouterApiKey: preserveIfMasked(v.openRouterApiKey, existing.integrations?.openRouterApiKey),
+          chapaSecretKey: preserveIfMasked(v.chapaSecretKey, existing.integrations?.chapaSecretKey),
+          diditApiKey: preserveIfMasked(v.diditApiKey, existing.integrations?.diditApiKey),
+          smsGatewayPass: preserveIfMasked(v.smsGatewayPass, existing.integrations?.smsGatewayPass),
+        };
+      } else {
+        sanitizedPayload[key] = value;
+      }
+    }
+
     await prisma.$transaction(async (tx) => {
-      for (const [key, value] of Object.entries(settingsData)) {
+      for (const [key, value] of Object.entries(sanitizedPayload)) {
         await tx.systemSetting.upsert({
           where: { key },
           update: { value },

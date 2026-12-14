@@ -14,7 +14,10 @@ export class DocumentsController {
 
   static async requestDocument(req: Request, res: Response, next: NextFunction) {
     try {
-      const alumniId = (req as any).user?.userId;
+      const userId = (req as any).user?.userId;
+      const prisma = require('../../../core/config/db').default;
+      const alumni = await prisma.alumniProfile.findUnique({ where: { userId } }).catch(() => null);
+      const alumniId = alumni?.id || userId;
       const data = requestDocumentSchema.parse(req.body);
       const useCase = new RequestDocument(repo, emailService);
       const result = await useCase.execute(alumniId, data);
@@ -24,7 +27,10 @@ export class DocumentsController {
 
   static async getMyDocuments(req: Request, res: Response, next: NextFunction) {
     try {
-      const alumniId = (req as any).user?.userId;
+      const userId = (req as any).user?.userId;
+      const prisma = require('../../../core/config/db').default;
+      const alumni = await prisma.alumniProfile.findUnique({ where: { userId } }).catch(() => null);
+      const alumniId = alumni?.id || userId;
       const useCase = new GetAlumniDocuments(repo);
       const result = await useCase.execute(alumniId);
       return sendSuccess(res, 'Your document requests retrieved.', result);

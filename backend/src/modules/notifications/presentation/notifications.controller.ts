@@ -20,8 +20,9 @@ export class NotificationsController {
 
   static async markAsRead(req: Request, res: Response, next: NextFunction) {
     try {
+      const userId = (req as any).user?.userId;
       const useCase = new MarkAsRead(repo);
-      const result = await useCase.execute(req.params.notificationId);
+      const result = await useCase.execute(req.params.notificationId, userId);
       return sendSuccess(res, 'Notification marked as read.', result);
     } catch (err) { next(err); }
   }

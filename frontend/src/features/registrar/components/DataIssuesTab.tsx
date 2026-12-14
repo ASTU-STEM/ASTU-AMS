@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { AlertTriangle, CheckCircle, Clock, Download, ExternalLink, FileText, Filter, Search, UserPlus, XCircle, SearchX, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
+import { openAuthenticatedUpload } from '../../../utils/security';
+import { AuthenticatedImage } from '../../../components/AuthenticatedImage';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
 const UPLOAD_BASE = import.meta.env.VITE_API_BASE_URL?.replace('/api', '') || 'http://localhost:5000';
@@ -30,7 +32,7 @@ const getDocumentUrl = (filePath?: string) => {
 
 const isImageFile = (url?: string) => {
   if (!url) return false;
-  return /\.(jpeg|jpg|gif|png|webp|bmp|svg)$/i.test(url);
+  return /\.(jpeg|jpg|gif|png|webp|bmp)$/i.test(url);
 };
 
 interface RegistrationIssue {
@@ -595,25 +597,23 @@ export const DataIssuesTab: React.FC<DataIssuesTabProps> = ({ onIssuesChange }) 
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Identity Document</h4>
-                    <a
-                      href={getDocumentUrl(selectedIssue.identificationUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      download
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-astu-navy hover:bg-slate-200 transition-colors dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600"
+                    <button
+                      type="button"
+                      onClick={() => openAuthenticatedUpload(getDocumentUrl(selectedIssue.identificationUrl), `id-doc-${selectedIssue.studentId || 'file'}`).catch(() => toast.error('Unable to download protected document'))}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-astu-navy hover:bg-slate-200 transition-colors dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 cursor-pointer"
                     >
                       <Download className="h-3 w-3" />
                       Download
-                    </a>
+                    </button>
                   </div>
 
                   <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50 dark:bg-slate-700/50 dark:border-slate-600">
                     {isImageFile(selectedIssue.identificationUrl) && !imgError ? (
-                      <img
+                      <AuthenticatedImage
                         src={getDocumentUrl(selectedIssue.identificationUrl)}
                         alt="ID Document"
                         className="w-full h-auto max-h-72 object-contain bg-white dark:bg-slate-800"
-                        onError={() => setImgError(true)}
+                        onErrorFallback={() => setImgError(true)}
                       />
                     ) : (
                       <div className="flex flex-col items-center justify-center py-10 px-4">
@@ -627,23 +627,22 @@ export const DataIssuesTab: React.FC<DataIssuesTabProps> = ({ onIssuesChange }) 
                           Click below to download or open the document
                         </p>
                         <div className="flex gap-2">
-                          <a
-                            href={getDocumentUrl(selectedIssue.identificationUrl)}
-                            download
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-astu-navy px-4 py-2 text-xs font-bold text-white hover:bg-astu-navy/90 transition-colors"
+                          <button
+                            type="button"
+                            onClick={() => openAuthenticatedUpload(getDocumentUrl(selectedIssue.identificationUrl), `id-doc-${selectedIssue.studentId || 'file'}`).catch(() => toast.error('Unable to download protected document'))}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-astu-navy px-4 py-2 text-xs font-bold text-white hover:bg-astu-navy/90 transition-colors cursor-pointer"
                           >
                             <Download className="h-3.5 w-3.5" />
                             Download File
-                          </a>
-                          <a
-                            href={getDocumentUrl(selectedIssue.identificationUrl)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200"
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openAuthenticatedUpload(getDocumentUrl(selectedIssue.identificationUrl)).catch(() => toast.error('Unable to open protected document'))}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 cursor-pointer"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             Open in Browser
-                          </a>
+                          </button>
                         </div>
                       </div>
                     )}

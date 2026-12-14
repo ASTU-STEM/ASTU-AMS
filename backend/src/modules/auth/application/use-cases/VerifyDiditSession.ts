@@ -1,15 +1,7 @@
-import { PrismaClient, Role } from '@prisma/client';
-
+import { Role } from '@prisma/client';
 import prisma from '../../../../core/config/db';
+import { isStrongNameMatch } from './GetDiditStatus';
 
-/**
- * VerifyDiditSession
- *
- * Accepts the name from the National ID (simulated Didit scan) and
- * compares it against the AlumniProfile's fullName.
- * If they match (case-insensitive) → activates the alumni account.
- * If they don't match → returns failed.
- */
 export class VerifyDiditSession {
   async execute(sessionId: string, nationalIdName: string) {
     const cacheKey = `didit_${sessionId}`;
@@ -28,7 +20,6 @@ export class VerifyDiditSession {
       return { status: 'expired' as const, message: 'Verification session has expired. Please start a new one.' };
     }
 
-    // Find the alumni profile
     const profile = await prisma.alumniProfile.findUnique({
       where: { studentId: sessionData.studentId },
       include: { user: true },
@@ -50,34 +41,29 @@ export class VerifyDiditSession {
       return { status: 'failed' as const, message: 'No pending registration found. Please register first.' };
     }
 
-    // --- NAME COMPARISON ---
-    // Normalize both names: trim, collapse spaces, lowercase
-    const normalize = (name: string) =>
-      name.trim().replace(/\s+/g, ' ').toLowerCase();
-
-    const nameFromId = normalize(nationalIdName);
-    const nameFromProfile = normalize(profile.fullName);
-
-    const idTokens = nameFromId.split(/\s+/).filter(t => t.length > 1);
-    const profileTokens = nameFromProfile.split(/\s+/).filter(t => t.length > 1);
-
-    const tokenOverlap = profileTokens.some(t => idTokens.includes(t)) || idTokens.some(t => profileTokens.includes(t));
-
-    if (nameFromId !== nameFromProfile && !tokenOverlap) {
-      // Name mismatch — do NOT activate
+    if (!isStrongNameMatch(nationalIdName, profile.fullName)) {
       await prisma.analyticsCache.delete({ where: { key: cacheKey } });
       return {
         status: 'failed' as const,
-        message: `Name mismatch: the name on your National ID ("${nationalIdName}") does not match your alumni record ("${profile.fullName}"). Please try manual verification instead.`,
+        message: 'Name mismatch: the name on your National ID does not match your alumni record. Please try manual verification instead.',
       };
     }
 
-    // --- NAME MATCH → ACTIVATE ---
-    let user = profile.user;
+    const targetEmail = (profile.email || `${profile.studentId.replace(/\//g, '-')}@alumni.astu.edu.et`).toLowerCase();
+    let user: any = profile.user || (await prisma.user.findUnique({ where: { email: targetEmail } }));
+
+    if (user && user.role !== Role.ALUMNI) {
+      await prisma.analyticsCache.delete({ where: { key: cacheKey } });
+      return {
+        status: 'failed' as const,
+        message: 'Account email conflict detected. Please contact the Registrar Office.',
+      };
+    }
+
     if (!user) {
       user = await prisma.user.create({
         data: {
-          email: (profile.email || `${profile.studentId.replace(/\//g, '-')}@alumni.astu.edu.et`).toLowerCase(),
+          email: targetEmail,
           password: passwordHash,
           role: Role.ALUMNI,
           isActive: true,
@@ -86,10 +72,7 @@ export class VerifyDiditSession {
     } else {
       await prisma.user.update({
         where: { id: user.id },
-        data: {
-          isActive: true,
-          password: passwordHash,
-        },
+        data: { isActive: true, password: passwordHash },
       });
     }
 
@@ -106,7 +89,6 @@ export class VerifyDiditSession {
       },
     });
 
-    // Clean up session
     await prisma.analyticsCache.delete({ where: { key: cacheKey } });
 
     return {

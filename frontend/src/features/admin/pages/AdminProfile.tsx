@@ -114,9 +114,6 @@ export default function AdminProfile() {
       if (res.ok) {
         setAdminOtpSent(true);
         toast.success(`Verification code sent to ${email}`);
-        if (res.data?.devCode) {
-          toast(`DEV CODE: ${res.data.devCode}`, { icon: '🔑', duration: 8000 });
-        }
       } else {
         toast.error(res.message || 'Failed to send OTP code');
       }
@@ -138,6 +135,11 @@ export default function AdminProfile() {
       const res = await authService.verify2FACode(adminOtpCode, email);
       if (res.ok) {
         const nextState = !isAdmin2FAEnabled;
+        const toggleRes = await authService.toggle2FA(nextState, adminOtpCode);
+        if (!toggleRes.ok) {
+          toast.error(toggleRes.message || 'Failed to update Admin 2FA state');
+          return;
+        }
         setIsAdmin2FAEnabled(nextState);
         localStorage.setItem('admin_2fa_enabled', String(nextState));
         toast.success(nextState ? 'Admin 2FA Protection enabled!' : 'Admin 2FA Protection disabled.');

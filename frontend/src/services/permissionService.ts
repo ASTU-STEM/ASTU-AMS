@@ -221,7 +221,8 @@ class PermissionService {
       return defaultRolePerms[permissionKey];
     }
 
-    return true;
+    // Fail closed if permission key is unknown for non-SUPER_ADMIN roles
+    return false;
   }
 
   enforcePermission(userRole: string | undefined | null, permissionKey: string, actionTitle: string): boolean {

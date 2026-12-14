@@ -20,8 +20,30 @@ import { VerifyDiditSession } from '../application/use-cases/VerifyDiditSession'
 import { SubmitRegistrationIssue } from '../application/use-cases/SubmitRegistrationIssue';
 import { DiditService } from '../infrastructure/services/DiditService';
 import { EmailService } from '../../../core/services/EmailService';
-import { storeEmail2FAOTP, verifyTOTP, verifyEmail2FAOTP } from '../../../core/utils/totp.utils';
-import { loginSchema, activateAlumniSchema, registerEmployerSchema, registerAlumniSchema, verifyAlumniEmailSchema, verifyNationalIdSchema, createAdminUserSchema } from './auth.validation';
+import {
+  storeEmail2FAOTP,
+  verifyTOTP,
+  verifyEmail2FAOTP,
+  generateSecureOTPCode,
+  hasPending2FAChallenge,
+  markRecent2FAReauth,
+  consumeRecent2FAReauth,
+} from '../../../core/utils/totp.utils';
+import { verifyAccessToken } from '../../../core/utils/jwt.utils';
+import { revokeUserSessionsBefore } from '../../../core/utils/security.utils';
+import {
+  loginSchema,
+  activateAlumniSchema,
+  refreshTokenSchema,
+  registerEmployerSchema,
+  registerAlumniSchema,
+  verifyAlumniEmailSchema,
+  verifyNationalIdSchema,
+  createAdminUserSchema,
+  submitManualVerificationSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} from './auth.validation';
 
 const userRepository = new PrismaUserRepository();
 const auditLogRepository = new PrismaAuditLogRepository();
@@ -74,8 +96,9 @@ export class AuthController {
 
   static async refresh(req: Request, res: Response, next: NextFunction) {
     try {
+      const { refreshToken } = refreshTokenSchema.parse(req.body);
       const useCase = new RefreshToken(userRepository);
-      const result = await useCase.execute(req.body.refreshToken);
+      const result = await useCase.execute(refreshToken);
       return sendSuccess(res, 'Token refreshed successfully', result);
     } catch (err) {
       next(err);
@@ -85,8 +108,9 @@ export class AuthController {
   static async logout(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user?.userId;
+      const rawToken = (req as any).rawAccessToken;
       const useCase = new LogoutUser(auditLogRepository);
-      await useCase.execute(userId, req.ip || 'unknown');
+      await useCase.execute(userId, req.ip || 'unknown', rawToken);
       return sendSuccess(res, 'Logout successful', null);
     } catch (err) {
       next(err);
@@ -173,10 +197,9 @@ export class AuthController {
   // Forgot Password / Reset Password
   static async forgotPassword(req: Request, res: Response, next: NextFunction) {
     try {
-      const { identifier, method } = req.body;
-      if (!identifier) throw new Error('Email or Student ID is required');
+      const parsed = forgotPasswordSchema.parse(req.body);
       const useCase = new ForgotPassword(emailService);
-      const result = await useCase.execute({ emailOrPhone: identifier, method: method || 'email' });
+      const result = await useCase.execute({ emailOrPhone: parsed.identifier, method: parsed.method });
       return sendSuccess(res, result.message, result);
     } catch (err) {
       next(err);
@@ -185,10 +208,9 @@ export class AuthController {
 
   static async resetPassword(req: Request, res: Response, next: NextFunction) {
     try {
-      const { token, newPassword } = req.body;
-      if (!token || !newPassword) throw new Error('Token and new password are required');
+      const parsed = resetPasswordSchema.parse(req.body);
       const useCase = new ResetPassword();
-      const result = await useCase.execute({ token, newPassword });
+      const result = await useCase.execute({ token: parsed.token, newPassword: parsed.newPassword });
       return sendSuccess(res, result.message, result);
     } catch (err) {
       next(err);
@@ -223,13 +245,21 @@ export class AuthController {
   // Manual Verification Upload
   static async submitManualVerification(req: Request, res: Response, next: NextFunction) {
     try {
-      const { studentId, fullName, graduationYear, country, contactEmail, phone, documentType, notes } = req.body;
+      const parsed = submitManualVerificationSchema.parse(req.body);
       const files = req.files as Express.Multer.File[];
       const fileUrls = files?.map(f => f.filename) || [];
 
       const useCase = new SubmitManualVerification(emailService);
       const result = await useCase.execute({
-        studentId, fullName, graduationYear, country, contactEmail, phone, documentType, notes, fileUrls
+        studentId: parsed.studentId,
+        fullName: parsed.fullName,
+        graduationYear: parsed.graduationYear,
+        country: parsed.country,
+        contactEmail: parsed.contactEmail,
+        phone: parsed.phone,
+        documentType: parsed.documentType,
+        notes: parsed.notes,
+        fileUrls,
       });
       return sendSuccess(res, result.message, result);
     } catch (err) {
@@ -256,39 +286,74 @@ export class AuthController {
   static async send2FAOTP(req: Request, res: Response, next: NextFunction) {
     try {
       const { email } = req.body;
-      if (!email) {
+      if (!email || typeof email !== 'string') {
         return res.status(400).json({ success: false, message: 'Email address is required' });
       }
+      const normalizedEmail = email.toLowerCase().trim();
 
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-      storeEmail2FAOTP(email, otpCode);
-      await emailService.send2FAVerificationCode(email, otpCode);
+      // Require either a valid logged-in session or an active pending-2FA login challenge for this email
+      let authorized = hasPending2FAChallenge(normalizedEmail);
+      const authHeader = req.headers.authorization;
+      if (!authorized && authHeader && authHeader.startsWith('Bearer ')) {
+        try {
+          const decoded = verifyAccessToken(authHeader.split(' ')[1]);
+          if (decoded.userId) {
+            const resolved = (await emailService.resolveUserDeliveryEmail(decoded.userId))?.toLowerCase().trim();
+            if (decoded.email?.toLowerCase().trim() === normalizedEmail || resolved === normalizedEmail) {
+              authorized = true;
+            }
+          }
+        } catch {
+          authorized = false;
+        }
+      }
 
-      return sendSuccess(res, `2FA verification code sent to ${email}`, {
-        email,
+      if (!authorized) {
+        return res.status(401).json({ success: false, message: 'Unauthorized 2FA OTP request' });
+      }
+
+      const otpCode = generateSecureOTPCode();
+      storeEmail2FAOTP(normalizedEmail, otpCode);
+      await emailService.send2FAVerificationCode(normalizedEmail, otpCode);
+
+      return sendSuccess(res, `2FA verification code sent to ${normalizedEmail}`, {
+        email: normalizedEmail,
         codeSent: true,
-        devCode: otpCode
       });
     } catch (err) {
       next(err);
     }
   }
 
-  // Verify 2FA Setup Code (TOTP or Email OTP)
+  // Verify 2FA Setup Code (Authenticated user verifying Email OTP or per-user TOTP)
   static async verify2FACode(req: Request, res: Response, next: NextFunction) {
     try {
+      const userId = (req as any).user?.userId;
       const { email, code } = req.body;
+      if (!userId) {
+        return res.status(401).json({ success: false, message: 'Unauthorized' });
+      }
       if (!code || !email) {
         return res.status(400).json({ success: false, message: 'Email address and verification code are required' });
       }
 
-      const isTotpValid = verifyTOTP(code);
-      const isEmailOtpValid = verifyEmail2FAOTP(email, code);
+      const normalizedEmail = String(email).toLowerCase().trim();
+      const resolved = (await emailService.resolveUserDeliveryEmail(userId))?.toLowerCase().trim();
+      const tokenEmail = String((req as any).user?.email || '').toLowerCase().trim();
+      if (normalizedEmail !== tokenEmail && normalizedEmail !== resolved) {
+        return res.status(403).json({ success: false, message: 'Cannot verify 2FA code for another account' });
+      }
+
+      const prisma = require('../../../core/config/db').default;
+      const user = await prisma.user.findUnique({ where: { id: userId } });
+      const isTotpValid = verifyTOTP(code, (user as any)?.totpSecret);
+      const isEmailOtpValid = verifyEmail2FAOTP(normalizedEmail, code);
 
       if (!isTotpValid && !isEmailOtpValid) {
         return res.status(400).json({ success: false, message: 'Invalid 2FA verification code. Please check the code and try again.' });
       }
 
+      markRecent2FAReauth(userId);
       return sendSuccess(res, '2FA verification code valid', { valid: true });
     } catch (err) {
       next(err);
@@ -304,8 +369,11 @@ export class AuthController {
       if (!userId) {
         return res.status(401).json({ success: false, message: 'Unauthorized authentication' });
       }
-      if (!newPassword || newPassword.length < 6) {
-        return res.status(400).json({ success: false, message: 'New password must be at least 6 characters long' });
+      if (!currentPassword || typeof currentPassword !== 'string') {
+        return res.status(400).json({ success: false, message: 'Current password is required' });
+      }
+      if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+        return res.status(400).json({ success: false, message: 'New password must be at least 8 characters and include letters and numbers' });
       }
 
       const bcrypt = require('bcryptjs');
@@ -316,17 +384,27 @@ export class AuthController {
         return res.status(404).json({ success: false, message: 'User account not found' });
       }
 
-      if (currentPassword) {
-        const isMatch = await bcrypt.compare(currentPassword, user.password);
-        if (!isMatch) {
-          return res.status(400).json({ success: false, message: 'Current password is incorrect' });
-        }
+      const isMatch = await bcrypt.compare(currentPassword, user.password);
+      if (!isMatch) {
+        return res.status(400).json({ success: false, message: 'Current password is incorrect' });
       }
 
       const hashedPassword = await bcrypt.hash(newPassword, 10);
       await prisma.user.update({
         where: { id: userId },
         data: { password: hashedPassword }
+      });
+
+      // Revoke older sessions upon password change
+      const nowSec = Math.floor(Date.now() / 1000);
+      revokeUserSessionsBefore(user.id, nowSec);
+      revokeUserSessionsBefore(user.email, nowSec);
+
+      await auditLogRepository.create({
+        userId: user.id,
+        action: 'CHANGE_PASSWORD',
+        details: 'Password changed and prior sessions invalidated',
+        ipAddress: req.ip || 'unknown',
       });
 
       return sendSuccess(res, 'Password changed successfully!', { updated: true });
@@ -342,9 +420,33 @@ export class AuthController {
         return res.status(401).json({ success: false, message: 'Unauthorized' });
       }
 
-      const { enabled } = req.body;
+      const { enabled, currentPassword, password, code, twoFactorCode } = req.body;
       const isEnabled = Boolean(enabled);
       const prisma = require('../../../core/config/db').default;
+
+      if (!isEnabled) {
+        const user = await prisma.user.findUnique({ where: { id: userId } });
+        if (!user) {
+          return res.status(404).json({ success: false, message: 'User account not found' });
+        }
+        const suppliedPassword = currentPassword || password;
+        const suppliedCode = code || twoFactorCode;
+        let reauthenticated = consumeRecent2FAReauth(userId);
+        if (!reauthenticated && suppliedPassword) {
+          const bcrypt = require('bcryptjs');
+          reauthenticated = await bcrypt.compare(suppliedPassword, user.password);
+        }
+        if (!reauthenticated && suppliedCode) {
+          const resolvedEmail = (await emailService.resolveUserDeliveryEmail(userId)) || user.email;
+          reauthenticated = verifyEmail2FAOTP(resolvedEmail, suppliedCode) || verifyTOTP(suppliedCode, (user as any)?.totpSecret);
+        }
+        if (!reauthenticated) {
+          return res.status(403).json({
+            success: false,
+            message: 'Current password or valid 2FA verification code is required to disable 2FA.',
+          });
+        }
+      }
 
       await prisma.user.update({
         where: { id: userId },

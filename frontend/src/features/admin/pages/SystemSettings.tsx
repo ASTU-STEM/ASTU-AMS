@@ -229,10 +229,10 @@ export default function SystemSettings() {
   // --- Email Config State ---
   const [smtpHost, setSmtpHost] = useState('smtp.gmail.com');
   const [smtpPort, setSmtpPort] = useState('465');
-  const [smtpUser, setSmtpUser] = useState('astustun@gmail.com');
-  const [smtpPassword, setSmtpPassword] = useState('hddh dzbs kalr uebf');
+  const [smtpUser, setSmtpUser] = useState('');
+  const [smtpPassword, setSmtpPassword] = useState('');
   const [fromName, setFromName] = useState('ASTU Alumni Management System');
-  const [fromEmail, setFromEmail] = useState('astustun@gmail.com');
+  const [fromEmail, setFromEmail] = useState('');
   const [smtpPasswordVisible, setSmtpPasswordVisible] = useState(false);
 
   // --- Integration Toggles & Credentials ---
@@ -246,8 +246,8 @@ export default function SystemSettings() {
 
   const [regApiEndpoint, setRegApiEndpoint] = useState('https://registrar.astu.edu.et/api/v1');
   const [regApiKey, setRegApiKey] = useState('');
-  const [smsGatewayUser, setSmsGatewayUser] = useState('astu_sms');
-  const [smsGatewayPass, setSmsGatewayPass] = useState('password');
+  const [smsGatewayUser, setSmsGatewayUser] = useState('');
+  const [smsGatewayPass, setSmsGatewayPass] = useState('');
   const [googleClientId, setGoogleClientId] = useState('google-client-id.apps.googleusercontent.com');
 
   const [openRouterApiKey, setOpenRouterApiKey] = useState('');

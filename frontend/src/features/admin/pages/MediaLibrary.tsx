@@ -57,7 +57,7 @@ export function detectMediaType(file: File | { name: string; type?: string }): M
   const mime = (file.type || '').toLowerCase();
   const ext = (file.name || '').split('.').pop()?.toLowerCase() || '';
 
-  const imageExts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tiff', 'heic', 'heif', 'ico', 'avif'];
+  const imageExts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'heic', 'heif', 'ico', 'avif'];
   const videoExts = ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv', 'flv', 'wmv'];
   const audioExts = ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'wma'];
 

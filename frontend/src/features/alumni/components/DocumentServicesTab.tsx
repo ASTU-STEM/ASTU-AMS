@@ -67,16 +67,7 @@ export const DocumentServicesTab: React.FC<DocumentServicesTabProps> = ({
       setChapaPayPayload(initResult);
       setShowChapaModal(true);
     } catch (err: any) {
-      console.warn('Chapa init notice:', err);
-      const tx_ref = `ASTU-DOC-${Date.now()}`;
-      setChapaPayPayload({
-        tx_ref,
-        checkout_url: `https://checkout.chapa.co/checkout/payment/${tx_ref}`,
-        amount: selectedDocObj.price,
-        documentType: docType,
-        additionalInstructions: reason,
-      });
-      setShowChapaModal(true);
+      toast.error(err?.response?.data?.message || err?.message || 'Unable to initialize Chapa payment. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -90,14 +81,11 @@ export const DocumentServicesTab: React.FC<DocumentServicesTabProps> = ({
     try {
       let uploadedFileUrls: string[] = [];
       if (requestFile) {
-        try {
-          const res = await alumniService.uploadDocumentFile(requestFile);
-          if (res?.fileUrl) {
-            uploadedFileUrls.push(res.fileUrl);
-          }
-        } catch (e) {
-          console.warn('File upload fallback:', e);
-          uploadedFileUrls.push(`/uploads/documents/${requestFile.name}`);
+        const res = await alumniService.uploadDocumentFile(requestFile);
+        if (res?.fileUrl) {
+          uploadedFileUrls.push(res.fileUrl);
+        } else {
+          throw new Error('Document attachment upload did not return a file URL.');
         }
       }
 
@@ -126,28 +114,12 @@ export const DocumentServicesTab: React.FC<DocumentServicesTabProps> = ({
         toast.success(`Payment of ${selectedDocObj.price} ETB verified via Chapa! Document request sent to ASTU Registrar.`);
       }, 1500);
     } catch (err: any) {
-      console.error('Failed Chapa verification:', err);
-      let uploadedFileUrls: string[] = [];
-      if (requestFile) {
-        uploadedFileUrls.push(`/uploads/documents/${requestFile.name}`);
-      }
-
-      // Seamless demo fallback execution
-      onRequestDocument(
-        docType,
-        `[Paid ${selectedDocObj.price} ETB via Chapa | Ref: ${chapaPayPayload?.tx_ref || 'ASTU-DOC-DEMO'}] ${reason}`,
-        uploadedFileUrls
+      setPaymentStep('checkout');
+      toast.error(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Chapa payment verification failed. Document request was not submitted.'
       );
-      setPaymentStep('success');
-      setTimeout(() => {
-        setReason('');
-        setRequestFile(null);
-        setShowChapaModal(false);
-        setShowFullChapaPage(false);
-        setChapaPayPayload(null);
-        setPaymentStep('checkout');
-        toast.success(`Payment of ${selectedDocObj.price} ETB verified via Chapa! Document request sent to ASTU Registrar.`);
-      }, 1500);
     } finally {
       setIsSubmitting(false);
     }

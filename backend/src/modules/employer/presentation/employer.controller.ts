@@ -1,6 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
 import axios from 'axios';
+import { z } from 'zod';
 import { sendSuccess } from '../../../core/utils/response.utils';
+import { sanitizeHtml } from '../../../core/utils/security.utils';
+
+const employerFeedbackByNameSchema = z.object({
+  alumnusName: z.string().min(1).max(120),
+  department: z.string().optional().default(''),
+  technicalSkills: z.coerce.number().min(1).max(10),
+  communication: z.coerce.number().min(1).max(10),
+  leadership: z.coerce.number().min(1).max(10),
+  teamwork: z.coerce.number().min(1).max(10),
+  problemSolving: z.coerce.number().min(1).max(10),
+  comments: z.string().max(2000).optional().default(''),
+});
 import {
   createEmployerProfileSchema,
   updateEmployerProfileSchema,
@@ -517,31 +530,36 @@ export class EmployerController {
       const employer = await empRepo.findByUserId(userId);
       if (!employer) throw new Error('Employer profile not found');
 
-      const { alumnusName, department, technicalSkills, communication, leadership, teamwork, problemSolving, comments } = req.body;
+      const parsed = employerFeedbackByNameSchema.parse(req.body);
+      const { alumnusName, technicalSkills, communication, leadership, teamwork, problemSolving, comments } = parsed;
 
-      // Look up alumni by name
+      // Require actual alumni match AND verify this employer has an application/hiring relationship with that alumni
       const alumni = await prisma.alumniProfile.findFirst({
         where: {
-          fullName: { contains: alumnusName, mode: 'insensitive' },
+          fullName: { contains: alumnusName.trim(), mode: 'insensitive' },
         },
       });
+      if (!alumni) {
+        return res.status(404).json({ success: false, message: 'Matching alumni record not found.' });
+      }
 
-      let alumniId: string;
-      if (alumni) {
-        alumniId = alumni.id;
-      } else {
-        // If no match, try to find the first alumni in the given department
-        const deptAlumni = await prisma.alumniProfile.findFirst({
-          where: { department: { name: { contains: department, mode: 'insensitive' } } },
+      const relationship = await prisma.jobApplication.findFirst({
+        where: {
+          alumniId: alumni.id,
+          job: { employerId: employer.id },
+        },
+      });
+      if (!relationship) {
+        return res.status(403).json({
+          success: false,
+          message: 'Feedback is restricted to candidates who have applied to or been hired by your organization.',
         });
-        if (!deptAlumni) throw new Error('Could not find matching alumni for feedback.');
-        alumniId = deptAlumni.id;
       }
 
       const feedback = await prisma.employerFeedback.create({
         data: {
           employerId: employer.id,
-          alumniId,
+          alumniId: alumni.id,
           technicalSkill: technicalSkills,
           communicationSkill: communication,
           leadershipSkill: leadership,
@@ -565,55 +583,66 @@ export class EmployerController {
   static async initializePremiumPayment(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user?.userId;
-      const { plan, amount, title } = req.body;
+      const { plan, title } = req.body;
+      const requestedAmount = Number(req.body.amount);
+      const safeAmount = Number.isFinite(requestedAmount) && requestedAmount > 0 ? requestedAmount : 15000;
+
       const employer = await empRepo.findByUserId(userId);
       if (!employer) throw new Error('Employer profile not found');
 
-      const tx_ref = `ASTU-EMP-PREM-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-      const secretKey = process.env.CHAPA_SECRET_KEY || 'CHASECK_TEST-CHAPA_TEST_PRIV_YzGCRitzQDtxL9mPiBcgfHAd7M1E7HlvGbAnwP1F';
-      const callbackUrl = process.env.CHAPA_CALLBACK_URL || 'https://webhook.site/astu-chapa-callback';
-      let checkoutUrl = `${frontendUrl}/employer/dashboard?tab=profile&tx_ref=${tx_ref}&status=success`;
-
-      try {
-        const chapaRes = await axios.post(
-          'https://api.chapa.co/v1/transaction/initialize',
-          {
-            amount: String(amount || 15000),
-            currency: 'ETB',
-            email: employer.contactEmail || 'employer@astu.edu.et',
-            first_name: employer.companyName || 'Employer',
-            last_name: 'Partner',
-            tx_ref,
-            callback_url: callbackUrl,
-            return_url: `${frontendUrl}/employer/dashboard?tab=profile&tx_ref=${tx_ref}`,
-            customization: {
-              title: `ASTU Recruitment Hub - ${title || 'Premium Membership'}`,
-              description: `Subscription for ${plan || 'Monthly Premium'} plan`
-            }
-          },
-          {
-            headers: {
-              Authorization: `Bearer ${secretKey}`,
-              'Content-Type': 'application/json'
-            }
-          }
-        );
-
-        if (chapaRes.data?.data?.checkout_url) {
-          checkoutUrl = chapaRes.data.data.checkout_url;
-        }
-      } catch (err: any) {
-        console.warn('Chapa employer payment direct init note:', err?.response?.data || err?.message);
+      const secretKey = process.env.CHAPA_SECRET_KEY || '';
+      if (!secretKey) {
+        return res.status(503).json({ success: false, message: 'Payment gateway is not configured on this server.' });
       }
+
+      const crypto = require('crypto');
+      const tx_ref = `ASTU-EMP-PREM-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+      const callbackUrl = process.env.CHAPA_CALLBACK_URL || `${frontendUrl}/employer/dashboard?tab=profile`;
+      let checkoutUrl = '';
+
+      const chapaRes = await axios.post(
+        'https://api.chapa.co/v1/transaction/initialize',
+        {
+          amount: String(safeAmount),
+          currency: 'ETB',
+          email: employer.contactEmail || 'employer@astu.edu.et',
+          first_name: employer.companyName || 'Employer',
+          last_name: 'Partner',
+          tx_ref,
+          callback_url: callbackUrl,
+          return_url: `${frontendUrl}/employer/dashboard?tab=profile&tx_ref=${tx_ref}`,
+          customization: {
+            title: `ASTU Recruitment Hub - ${sanitizeHtml(title || 'Premium Membership')}`,
+            description: `Subscription for ${sanitizeHtml(plan || 'Monthly Premium')} plan`
+          }
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/json'
+          }
+        }
+      );
+
+      checkoutUrl = chapaRes.data?.data?.checkout_url || '';
+      if (!checkoutUrl) {
+        return res.status(502).json({ success: false, message: 'Failed to initialize Chapa checkout session.' });
+      }
+
+      await prisma.analyticsCache.upsert({
+        where: { key: `chapa_pending_${tx_ref}` },
+        update: { data: { userId, amount: safeAmount, kind: 'PREMIUM' } as any, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) },
+        create: { key: `chapa_pending_${tx_ref}`, data: { userId, amount: safeAmount, kind: 'PREMIUM' } as any, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) },
+      }).catch(() => {});
 
       return sendSuccess(res, 'Chapa payment initialized successfully', {
         tx_ref,
         checkout_url: checkoutUrl,
-        amount: amount || 15000,
+        amount: safeAmount,
         plan: plan || 'Monthly Premium',
         title: title || 'Premium Membership Plan',
-        publicKey: process.env.CHAPA_PUBLIC_KEY || 'CHAPUBK_TEST-CHAPA_TEST_PUB_14O385pJ_W6EtvLu8ASyLUJNWW5zbiecD0VDSRVS'
+        publicKey: process.env.CHAPA_PUBLIC_KEY || ''
       });
     } catch (err) { next(err); }
   }
@@ -621,24 +650,50 @@ export class EmployerController {
   static async verifyPremiumPayment(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user?.userId;
-      const { tx_ref, plan } = req.body;
+      const { tx_ref } = req.body;
+      if (!tx_ref || typeof tx_ref !== 'string' || !/^ASTU-EMP-PREM-[A-Za-z0-9_-]+$/.test(tx_ref)) {
+        return res.status(400).json({ success: false, message: 'Valid transaction reference (tx_ref) is required.' });
+      }
+
       const employer = await empRepo.findByUserId(userId);
       if (!employer) throw new Error('Employer profile not found');
 
-      const secretKey = process.env.CHAPA_SECRET_KEY || 'CHASECK_TEST-CHAPA_TEST_PRIV_YzGCRitzQDtxL9mPiBcgfHAd7M1E7HlvGbAnwP1F';
-
-      if (tx_ref && secretKey) {
-        try {
-          await axios.get(`https://api.chapa.co/v1/transaction/verify/${tx_ref}`, {
-            headers: { Authorization: `Bearer ${secretKey}` }
-          });
-        } catch (err: any) {
-          console.warn('Chapa verification notice:', err?.response?.data || err?.message);
-        }
+      // Replay guard
+      const alreadyConsumed = await prisma.analyticsCache.findUnique({ where: { key: `chapa_tx_${tx_ref}` } }).catch(() => null);
+      if (alreadyConsumed) {
+        return res.status(409).json({ success: false, message: 'This payment reference has already been redeemed.' });
       }
 
-      const updated = await empRepo.update(userId, {
-        isPremium: true
+      const secretKey = process.env.CHAPA_SECRET_KEY || '';
+      if (!secretKey) {
+        return res.status(503).json({ success: false, message: 'Payment verification gateway is not configured.' });
+      }
+
+      const verifyRes = await axios.get(`https://api.chapa.co/v1/transaction/verify/${encodeURIComponent(tx_ref)}`, {
+        headers: { Authorization: `Bearer ${secretKey}` }
+      });
+
+      const txData = verifyRes.data?.data;
+      if (verifyRes.data?.status !== 'success' || txData?.status !== 'success') {
+        return res.status(402).json({ success: false, message: 'Chapa transaction verification failed or payment incomplete.' });
+      }
+
+      const pendingEntry = await prisma.analyticsCache.findUnique({ where: { key: `chapa_pending_${tx_ref}` } }).catch(() => null);
+      const expectedAmount = Number((pendingEntry?.data as any)?.amount || 0);
+      if (pendingEntry && (pendingEntry.data as any)?.userId && (pendingEntry.data as any).userId !== userId) {
+        return res.status(403).json({ success: false, message: 'Transaction reference does not belong to this employer.' });
+      }
+      if (expectedAmount > 0 && Number(txData.amount) < expectedAmount) {
+        return res.status(402).json({ success: false, message: 'Verified payment amount is insufficient.' });
+      }
+
+      await prisma.analyticsCache.create({
+        data: { key: `chapa_tx_${tx_ref}`, data: { userId, kind: 'PREMIUM', verifiedAt: new Date().toISOString() } as any, expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) }
+      }).catch(() => {});
+
+      const updated = await prisma.employerProfile.update({
+        where: { id: employer.id },
+        data: { isPremium: true }
       });
 
       return sendSuccess(res, 'Premium membership activated successfully!', updated);
@@ -659,7 +714,7 @@ export class EmployerController {
       const updated = await empRepo.update(userId, {
         tin: tinNumber || undefined,
         verificationStatus: 'PENDING',
-        ndaSigned: Boolean(ndaSigned || true)
+        ndaSigned: ndaSigned === true || ndaSigned === 'true'
       });
 
       return sendSuccess(res, 'Employer verification dossier submitted successfully!', {

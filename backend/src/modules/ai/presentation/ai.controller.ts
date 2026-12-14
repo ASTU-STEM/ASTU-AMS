@@ -35,7 +35,8 @@ export class AIController {
         }
       }
 
-      const result = await chatbotWorkflow.execute(combinedQuery, settings);
+      const actorRole = (req as any).user?.role || 'USER';
+      const result = await chatbotWorkflow.execute(combinedQuery, { ...(settings || {}), actorRole });
 
       // For general policy/handbook queries (not matched to database/analytics/report intents),
       // prefer grounded RAG citations when relevant institutional chunks exist.

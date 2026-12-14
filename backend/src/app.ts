@@ -3,18 +3,26 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import path from 'path';
+import fs from 'fs';
+import { Role } from '@prisma/client';
 import { globalErrorHandler } from './core/middleware/error.middleware';
+import { authenticateJWT } from './core/middleware/auth.middleware';
 import { sendSuccess } from './core/utils/response.utils';
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// 1. Basic Security Headers (Helmet) - ASTU AI Active
+// 1. Security Headers (Helmet)
 app.use(helmet({
-  crossOriginResourcePolicy: false, // Permit loading uploaded local files on frontend
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  contentSecurityPolicy: false, // API server serves JSON; frontend enforces CSP
+  hsts: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false,
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 
-// 2. CORS Policy Configuration
+// 2. Strict CORS Policy Configuration
+const isProduction = process.env.NODE_ENV === 'production';
 const allowedOrigins = new Set([
   ...(process.env.FRONTEND_URL || '')
     .split(',')
@@ -25,15 +33,18 @@ const allowedOrigins = new Set([
     .map((url) => url.trim().replace(/\/+$/, ''))
     .filter(Boolean),
   'https://astualumni.getastuye.com',
-  'http://localhost:5173',
-  'http://localhost:5174',
+  'https://astu-ams.vercel.app',
+  ...(isProduction ? [] : ['http://localhost:5173', 'http://localhost:5174']),
 ]);
 
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
     const normalizedOrigin = origin.replace(/\/+$/, '');
-    if (allowedOrigins.has(normalizedOrigin) || /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalizedOrigin)) {
+    if (
+      allowedOrigins.has(normalizedOrigin) ||
+      /^https:\/\/astu-ams(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(normalizedOrigin)
+    ) {
       return callback(null, true);
     }
     return callback(null, false);
@@ -41,28 +52,110 @@ app.use(cors({
   credentials: true,
 }));
 
-// 3. API Rate Limiting
+// 3. API Rate Limiting (Active in dev & production; bypassed only in automated test runner unless explicitly tested)
+const isTestEnv = () => process.env.NODE_ENV === 'test' && process.env.ENABLE_TEST_RATE_LIMIT !== 'true';
+
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10000,
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
   message: { success: false, message: 'Too many requests from this IP, please try again after 15 minutes' },
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => true, // Always skip rate limiting during development
+  skip: () => isTestEnv(),
 });
 app.use('/api', limiter);
 
-// 4. Request Body Parsers (Support large file attachments up to 50mb)
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { success: false, message: 'Too many authentication attempts. Please wait 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTestEnv(),
+});
 
-// 5. Static Files Route for Uploads (CVs, profile images)
-app.use('/uploads', express.static(path.join(process.cwd(), 'uploads'), {
-  setHeaders: (res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+const sensitivePublicLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { success: false, message: 'Too many requests to this sensitive endpoint. Please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTestEnv(),
+});
+
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/employer/login', authLimiter);
+app.use('/api/auth/forgot-password', sensitivePublicLimiter);
+app.use('/api/auth/reset-password', sensitivePublicLimiter);
+app.use('/api/auth/send-2fa-otp', sensitivePublicLimiter);
+app.use('/api/auth/verify-2fa-code', sensitivePublicLimiter);
+app.use('/api/auth/activate-alumni', sensitivePublicLimiter);
+app.use('/api/ai/public-chat', sensitivePublicLimiter);
+app.use('/api/ai/public-chat-stream', sensitivePublicLimiter);
+
+// 4. Request Body Parsers
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ limit: '25mb', extended: true }));
+
+// 5. Segregated Static & Authenticated Uploads Serving
+const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
+const PUBLIC_UPLOAD_FOLDERS = ['profiles', 'cms', 'logos', 'certifications'];
+
+for (const pubDir of PUBLIC_UPLOAD_FOLDERS) {
+  app.use(
+    `/uploads/${pubDir}`,
+    express.static(path.join(UPLOADS_ROOT, pubDir), {
+      dotfiles: 'deny',
+      index: false,
+      setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      },
+    })
+  );
+}
+
+// Private document folders & root uploads require authenticated role/ownership authorization
+app.get('/uploads/*', authenticateJWT, (req, res) => {
+  const relPath = String((req.params as any)[0] || '').replace(/^\/+/, '');
+  const resolved = path.resolve(UPLOADS_ROOT, relPath);
+
+  if (!resolved.startsWith(UPLOADS_ROOT + path.sep)) {
+    return res.status(403).json({ success: false, message: 'Forbidden path' });
   }
-}));
+
+  const normalizedRel = relPath.replace(/\\/g, '/');
+  const firstSegment = normalizedRel.split('/')[0];
+  const userRole = String((req as any).user?.role || '');
+
+  const staffAll = new Set<string>([Role.SUPER_ADMIN, Role.ADMIN, Role.REGISTRAR]);
+  const adminRoles = new Set<string>([Role.SUPER_ADMIN, Role.ADMIN]);
+  const alumniOrEmployer = new Set<string>([Role.ALUMNI, Role.EMPLOYER]);
+  if (firstSegment === 'Support' && !adminRoles.has(userRole)) {
+    return res.status(403).json({ success: false, message: 'Access denied to support attachments' });
+  }
+  if (firstSegment === 'VerificationDocument' && !staffAll.has(userRole)) {
+    return res.status(403).json({ success: false, message: 'Access denied to verification documents' });
+  }
+  if (firstSegment === 'verification' && !staffAll.has(userRole) && userRole !== Role.EMPLOYER) {
+    return res.status(403).json({ success: false, message: 'Access denied to employer verification documents' });
+  }
+  if (
+    ['resumes', 'cvs', 'documents'].includes(firstSegment) &&
+    !staffAll.has(userRole) &&
+    !alumniOrEmployer.has(userRole)
+  ) {
+    return res.status(403).json({ success: false, message: 'Access denied to private documents' });
+  }
+
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+    return res.status(404).json({ success: false, message: 'File not found' });
+  }
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', 'attachment');
+  return res.sendFile(resolved);
+});
 
 // 6. Mount Module Routes
 import authRouter from './modules/auth/presentation/auth.routes';

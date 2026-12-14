@@ -12,7 +12,9 @@ export class PrismaJobApplicationRepository implements IJobApplicationRepository
         alumni: {
           include: {
             department: true,
-            user: true,
+            user: {
+              select: { id: true, email: true, role: true, isActive: true },
+            },
             experiences: true,
             certifications: true,
             projects: true,
@@ -32,7 +34,9 @@ export class PrismaJobApplicationRepository implements IJobApplicationRepository
         alumni: {
           include: {
             department: true,
-            user: true,
+            user: {
+              select: { id: true, email: true, role: true, isActive: true },
+            },
             experiences: true,
             certifications: true,
             projects: true,
@@ -62,7 +66,9 @@ export class PrismaJobApplicationRepository implements IJobApplicationRepository
         alumni: {
           include: {
             department: true,
-            user: true,
+            user: {
+              select: { id: true, email: true, role: true, isActive: true },
+            },
             experiences: true,
             certifications: true,
             projects: true,

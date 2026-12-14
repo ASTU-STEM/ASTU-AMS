@@ -2,9 +2,20 @@ import { IUserRepository } from '../ports/IUserRepository';
 import { IAuditLogRepository } from '../ports/IAuditLogRepository';
 import { InvalidCredentialsError, AccountPendingApprovalError } from '../../domain/errors/AuthErrors';
 import bcrypt from 'bcryptjs';
-import { generateAccessToken, generateRefreshToken } from '../../../../core/utils/jwt.utils';
-import { verifyTOTP, verifyEmail2FAOTP, storeEmail2FAOTP } from '../../../../core/utils/totp.utils';
-import { Role, PrismaClient } from '@prisma/client';
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  generateTwoFactorChallengeToken,
+  verifyTwoFactorChallengeToken,
+} from '../../../../core/utils/jwt.utils';
+import {
+  verifyTOTP,
+  verifyEmail2FAOTP,
+  storeEmail2FAOTP,
+  generateSecureOTPCode,
+  markPending2FAChallenge,
+} from '../../../../core/utils/totp.utils';
+import { Role } from '@prisma/client';
 import { EmailService } from '../../../../core/services/EmailService';
 import prisma from '../../../../core/config/db';
 
@@ -15,24 +26,33 @@ export class LoginUser {
   ) {}
 
   async execute(data: any, ipAddress: string) {
-    const identifier = data.emailOrStudentId?.trim();
-    if (!identifier) {
-      throw new InvalidCredentialsError();
-    }
-
     let user: any = null;
+    let verifiedByChallengeToken = false;
 
-    // Check if identifier looks like an email
-    if (identifier.includes('@')) {
-      user = await this.userRepository.findByEmail(identifier.toLowerCase());
+    if (data.twoFactorToken && data.twoFactorCode) {
+      try {
+        const challenge = verifyTwoFactorChallengeToken(data.twoFactorToken);
+        user = await this.userRepository.findById(challenge.userId);
+        verifiedByChallengeToken = Boolean(user);
+      } catch {
+        throw new InvalidCredentialsError();
+      }
     } else {
-      // Try to find by student ID through AlumniProfile
-      const profile = await prisma.alumniProfile.findUnique({
-        where: { studentId: identifier },
-        include: { user: true },
-      });
-      if (profile?.user) {
-        user = profile.user;
+      const identifier = data.emailOrStudentId?.trim();
+      if (!identifier || !data.password) {
+        throw new InvalidCredentialsError();
+      }
+
+      if (identifier.includes('@')) {
+        user = await this.userRepository.findByEmail(identifier.toLowerCase());
+      } else {
+        const profile = await prisma.alumniProfile.findUnique({
+          where: { studentId: identifier },
+          include: { user: true },
+        });
+        if (profile?.user) {
+          user = profile.user;
+        }
       }
     }
 
@@ -41,22 +61,24 @@ export class LoginUser {
     }
 
     if (!user.isActive) {
-      if (user.role === Role.ALUMNI || user.role === Role.EMPLOYER) {
-        throw new AccountPendingApprovalError();
-      }
       throw new AccountPendingApprovalError();
     }
 
-    // Password verification
-    const isPasswordValid = await bcrypt.compare(data.password, user.password as string);
-    if (!isPasswordValid) {
+    if (data.isEmployerLoginFlow && user.role !== Role.EMPLOYER) {
       throw new InvalidCredentialsError();
+    }
+
+    // Password verification (required unless already authenticated via short-lived 2FA challenge token)
+    if (!verifiedByChallengeToken) {
+      const isPasswordValid = await bcrypt.compare(data.password, user.password as string);
+      if (!isPasswordValid) {
+        throw new InvalidCredentialsError();
+      }
     }
 
     // Check 2FA enablement across all profiles & roles
     let is2FAEnabled = false;
 
-    // 1. Alumni Profile
     const alumniProfile = await prisma.alumniProfile.findUnique({
       where: { userId: user.id }
     }).catch(() => null);
@@ -66,7 +88,6 @@ export class LoginUser {
       if (prefs.twoFactorEnabled) is2FAEnabled = true;
     }
 
-    // 2. Employer Profile
     const employerProfile = await prisma.employerProfile.findUnique({
       where: { userId: user.id }
     }).catch(() => null);
@@ -77,7 +98,6 @@ export class LoginUser {
       }
     }
 
-    // 3. User model / Global 2FA flag
     if ((user as any).twoFactorEnabled) {
       is2FAEnabled = true;
     }
@@ -88,18 +108,26 @@ export class LoginUser {
       const targetEmail = deliveryEmail || user.email;
 
       if (!data.twoFactorCode) {
-        const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+        const otpCode = generateSecureOTPCode();
         storeEmail2FAOTP(targetEmail, otpCode);
+        markPending2FAChallenge(targetEmail);
         await emailService.send2FAVerificationCode(targetEmail, otpCode);
+
+        const twoFactorToken = generateTwoFactorChallengeToken({
+          userId: user.id,
+          email: user.email,
+          role: user.role as Role,
+        });
 
         return {
           requires2FA: true,
           email: targetEmail,
+          twoFactorToken,
           message: 'Two-Factor Authentication required. Verification code sent to your email.',
         };
       }
 
-      const isTotpValid = verifyTOTP(data.twoFactorCode);
+      const isTotpValid = verifyTOTP(data.twoFactorCode, (user as any).totpSecret);
       const isEmailOtpValid = verifyEmail2FAOTP(targetEmail, data.twoFactorCode);
 
       if (!isTotpValid && !isEmailOtpValid) {

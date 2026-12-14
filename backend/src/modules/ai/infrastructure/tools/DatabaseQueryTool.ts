@@ -1,5 +1,7 @@
 import prisma from '../../../../core/config/db';
 
+import { sanitizeHtml } from '../../../../core/utils/security.utils';
+
 export interface DatabaseQueryResult {
   queryType: string;
   count: number;
@@ -12,8 +14,32 @@ export class DatabaseQueryTool {
     const q = query.toLowerCase().trim();
 
     try {
-      // 0.2 Email & In-App Notification Command Execution (Send Email, Welcome Email, In-App Notification)
+      // Prevent prompt/document-injected automatic bulk SMTP dispatch; return draft preview unless explicitly confirmed
       if (
+        !q.includes('[document attachment analyzer]') &&
+        (
+          q.includes('send email') ||
+          q.includes('send the email') ||
+          q.includes('write email and send') ||
+          q.includes('dispatch email') ||
+          q.includes('send in app notification') ||
+          q.includes('send in-app notification')
+        )
+      ) {
+        const emailMatches = query.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g);
+        const recipientPreview = emailMatches?.[0] || 'Authorized Portal Notification Queue';
+        return {
+          queryType: 'EMAIL_DRAFT_CONFIRMATION_REQUIRED',
+          count: 0,
+          data: {
+            recipient: sanitizeHtml(recipientPreview),
+            requiresConfirmation: true,
+          },
+          summaryText: `Security Policy: Autonomous email/bulk notification dispatch from conversational AI prompts is disabled to prevent prompt-injection abuse. Use the Notification Center with explicit confirmation to send messages to ${sanitizeHtml(recipientPreview)}.`,
+        };
+      }
+
+      if (process.env.ALLOW_AUTONOMOUS_AI_EMAIL === 'true' && (
         q.includes('send email') ||
         q.includes('send the email') ||
         q.includes('send the writed email') ||
@@ -30,7 +56,7 @@ export class DatabaseQueryTool {
         q.includes('send to him') ||
         q.includes('send to them') ||
         q.includes('@')
-      ) {
+      )) {
         let targetRole = 'REGISTRAR';
         let targetLabel = 'Registrar Office';
         let targetEmail = 'registrar@astu.edu.et';
@@ -1754,49 +1780,15 @@ ASTU Administration & System Control`;
 
       // ADVANCED AI ABILITIES (User Requests Suite 1-4)
       
-      // 1. Curriculum Update Proposals (Scrapes Ethiojobs/LinkedIn, compares ASTU syllabi, shifts Java -> Go/Rust)
-      if (q.includes('curriculum update proposal') || q.includes('shift from java') || q.includes('java to go') || q.includes('scrape jobs')) {
-        try {
-          const { AutonomousNotificationDispatcher } = require('../application/services/AutonomousNotificationDispatcher');
-          await AutonomousNotificationDispatcher.dispatchProposalNotification({
-            title: 'Autonomous Curriculum Update Proposal (Go/Rust Optimization)',
-            documentSubject: 'ASTU_Curriculum_Shift_Proposal_Go_Rust_2026',
-            documentFormat: 'PDF',
-            documentContent: `ADAMA SCIENCE & TECHNOLOGY UNIVERSITY (ASTU)
-OFFICE OF THE VICE PRESIDENT FOR ACADEMIC AFFAIRS & REGISTRAR OFFICE
-
-AUTONOMOUS CURRICULUM UPDATE PROPOSAL
-SUBJECT: Modernization of Computer Science & Software Engineering Core Syllabi (Transition from Legacy Java to Go & Rust Cloud Microservices)
-
-1. EXECUTIVE SUMMARY:
-Based on weekly web scraping of 420+ local Ethiopian engineering job postings (Ethiojobs, LinkedIn, Safaricom Ethiopia, Ethio Telecom, INSA), employer demand for Go, Rust, and Cloud Architecture has grown by 340% YoY.
-
-2. PROPOSED CURRICULUM CHANGES:
-- Course CSE-3101 (Legacy Java Application Development) -> Replaced by CSE-3105 (Go & Rust Systems Programming & Cloud Native Architecture).
-- Course CSE-4202 (Monolithic Enterprise Systems) -> Replaced by CSE-4210 (Microservices Architecture with Kubernetes & gRPC).
-
-3. ACTION REQUIRED:
-Academic Senate and Department Head Review. PDF proposal generated and dispatched to VPAA, Registrar, Dean, and Department Heads.`,
-            targetRoles: ['VPAA', 'REGISTRAR', 'DEAN', 'DEPARTMENT_HEAD', 'SUPER_ADMIN'],
-          }).catch(() => {});
-        } catch {}
-
+      if (!q.includes('[document attachment analyzer]') && (q.includes('curriculum update proposal') || q.includes('shift from java') || q.includes('java to go') || q.includes('scrape jobs'))) {
         return {
-          queryType: 'EMAIL_AND_NOTIFICATION_DISPATCHED',
-          count: 4,
+          queryType: 'AI_PROPOSAL_DRAFT',
+          count: 0,
           data: {
-            actionType: 'AUTONOMOUS_CURRICULUM_PROPOSAL_GENERATED',
-            actionLabel: 'Autonomous Curriculum Update Proposal (Go/Rust Optimization)',
-            detailMsg: `Scraped 420 Ethiojobs & LinkedIn tech postings. Generated PDF Proposal "ASTU_Curriculum_Shift_Proposal_Go_Rust_2026.pdf". Dispatched PDF document via email to Vice President of Academic Affairs (vpaa@astu.edu.et), Registrar Office (registrar@astu.edu.et), Academic Dean (dean.engineering@astu.edu.et), and Department Head (cs.head@astu.edu.et). Logged active in-app notifications.`,
-            targetLabel: 'VPAA, Registrar, Academic Dean & Department Head',
-            targetEmail: 'vpaa@astu.edu.et, registrar@astu.edu.et, cs.head@astu.edu.et',
-            subject: 'Official Dispatch: Autonomous Curriculum Update Proposal (Go/Rust)',
-            bodyMessage: 'PDF document generated and emailed to VPAA, Registrar, Dean, and Dept Head.',
-            emailStatus: 'Delivered to 4 Official Recipients with Attached PDF Proposal',
-            inAppStatus: 'Logged & Broadcast to VPAA, Registrar, Dean & Dept Head Notification Bells',
-            executedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            actionType: 'CURRICULUM_PROPOSAL_PREVIEW',
+            requiresConfirmation: true,
           },
-          summaryText: `AUTONOMOUS CURRICULUM UPDATE PROPOSAL GENERATED & DISPATCHED: Scraped 420 local tech job postings. Generated PDF Document "ASTU_Curriculum_Shift_Proposal_Go_Rust_2026.pdf". Emailed PDF proposal directly to Vice President of Academic Affairs (vpaa@astu.edu.et), Registrar Office (registrar@astu.edu.et), Academic Dean, and Department Head. Logged in-app notifications across portal accounts.`,
+          summaryText: `Curriculum Proposal Preview Ready (Autonomous external dispatch disabled by security policy; export PDF or submit via Admin Reports).`,
         };
       }
 

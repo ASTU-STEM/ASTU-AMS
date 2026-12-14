@@ -60,7 +60,7 @@ export default function LoginPage() {
             state: {
               email: (response.data as any).email || values.emailOrStudentId,
               emailOrStudentId: values.emailOrStudentId,
-              password: values.password,
+              twoFactorToken: (response.data as any).twoFactorToken,
               rememberMe: values.rememberMe,
             }
           });

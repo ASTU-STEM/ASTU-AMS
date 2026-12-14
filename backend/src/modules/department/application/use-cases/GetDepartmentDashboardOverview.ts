@@ -62,22 +62,12 @@ export class GetDepartmentDashboardOverview {
     }
 
     // 2. Identify the active target department
-    // REQUIREMENT 1: Lock department scope if user is a DEPARTMENT_HEAD or regular non-admin user
+    // Enforce strict department scope for DEPARTMENT_HEAD using authoritative DB headProfile first
     let targetDept: any = null;
-    const isSuperOrAdmin = userRole === 'ADMIN' || userRole === 'SUPER_ADMIN';
+    const isCrossDeptAuthorized = ['ADMIN', 'SUPER_ADMIN', 'REGISTRAR'].includes(String(userRole || ''));
 
-    if (!isSuperOrAdmin) {
-      // 1st priority: userDepartment parameter from user context
-      if (userDepartment) {
-        targetDept = allDepts.find(
-          (d: any) =>
-            d.name.toLowerCase() === userDepartment.toLowerCase() ||
-            d.code.toLowerCase() === userDepartment.toLowerCase() ||
-            d.id === userDepartment
-        );
-      }
-      // 2nd priority: check DepartmentHeadProfile in DB by userId
-      if (!targetDept && userId) {
+    if (!isCrossDeptAuthorized) {
+      if (userId) {
         const headProfile = await prisma.departmentHeadProfile
           .findUnique({ where: { userId }, include: { department: true } as any })
           .catch(() => null);
@@ -88,10 +78,18 @@ export class GetDepartmentDashboardOverview {
           targetDept = allDepts.find((d: any) => d.id === headProfile.departmentId);
         }
       }
-    }
-
-    // If user is Admin / Super Admin OR fallback targetDept not resolved yet
-    if (!targetDept && requestedDept && requestedDept !== 'All') {
+      if (!targetDept && userDepartment) {
+        targetDept = allDepts.find(
+          (d: any) =>
+            d.name.toLowerCase() === userDepartment.toLowerCase() ||
+            d.code.toLowerCase() === userDepartment.toLowerCase() ||
+            d.id === userDepartment
+        );
+      }
+      if (!targetDept) {
+        throw new Error('Unauthorized: Department Head account has no assigned department.');
+      }
+    } else if (requestedDept && requestedDept !== 'All') {
       const found = allDepts.find(
         (d: any) =>
           d.code?.toLowerCase() === requestedDept.toLowerCase() ||
@@ -105,10 +103,12 @@ export class GetDepartmentDashboardOverview {
       targetDept = allDepts.find((d: any) => d.code === 'SWE' || d.name.toLowerCase().includes('software')) || allDepts[0];
     }
 
-    // 3. Fetch alumni belonging to this target department from database with full relations
+    // 3. Fetch alumni belonging to this target department from database with safe user fields
     const rawAlumni = await prisma.alumniProfile.findMany({
       include: {
-        user: true,
+        user: {
+          select: { id: true, email: true, role: true, isActive: true, createdAt: true },
+        },
         experiences: true,
         employerFeedback: true,
         surveyAssignments: true,

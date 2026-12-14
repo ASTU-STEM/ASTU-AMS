@@ -18,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import AdminPageHeader from '../components/AdminPageHeader';
+import { toSafeHref } from '../../../utils/security';
 import AdminBadge from '../components/AdminBadge';
 import AdminModal from '../components/AdminModal';
 import contentService from '../services/content.service';
@@ -521,7 +522,11 @@ ${xmlUrls}
               </button>
               <button
                 type="button"
-                onClick={() => window.open(item.url, '_blank')}
+                onClick={() => {
+                  const safeUrl = toSafeHref(item.url);
+                  if (safeUrl) window.open(safeUrl, '_blank', 'noopener,noreferrer');
+                  else toast.error('Blocked unsafe external URL');
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <ExternalLink className="h-3.5 w-3.5" /> Open Page

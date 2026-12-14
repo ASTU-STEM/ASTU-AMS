@@ -7,6 +7,7 @@ import AuthLayout from '../../../layouts/AuthLayout';
 import AuthInput from '../components/AuthInput';
 import AuthButton from '../components/AuthButton';
 import AuthFooterLink from '../components/AuthFooterLink';
+import { authService } from '../services/auth.service';
 import * as yup from 'yup';
 
 const employerLoginSchema = yup.object().shape({
@@ -38,12 +39,36 @@ export default function EmployersPage() {
   const handleLoginSubmit = async (values: EmployerLoginFormData) => {
     setIsLoading(true);
     try {
-      // TODO: Call employer login API
-      // const response = await authService.login({ ...values, role: 'EMPLOYER' });
-      
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      
+      const result = await authService.login({
+        emailOrStudentId: values.email.trim(),
+        password: values.password,
+      });
+
+      if (!result.ok) {
+        toast.error(result.message || 'Login failed. Please verify your credentials.');
+        return;
+      }
+
+      const data = result.data as any;
+      if (data?.requires2FA) {
+        toast('Two-factor authentication required. Please verify your 2FA code.', { icon: '🔐' });
+        navigate('/verify-2fa', {
+          state: {
+            email: data.email || values.email.trim(),
+            role: data.role || 'EMPLOYER',
+            twoFactorToken: data.twoFactorToken,
+            emailOrStudentId: values.email.trim(),
+          },
+        });
+        return;
+      }
+
+      if (data?.user?.role !== 'EMPLOYER') {
+        await authService.logout();
+        toast.error('This portal is restricted to registered employer accounts.');
+        return;
+      }
+
       toast.success('Login successful!', { id: 'login-success' });
       navigate('/employer/dashboard');
     } catch (error) {

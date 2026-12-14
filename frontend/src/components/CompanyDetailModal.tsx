@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { toSafeHref } from '../utils/security';
 import {
   X,
   Building2,
@@ -210,9 +211,9 @@ export default function CompanyDetailModal({
               </a>
             )}
 
-            {company.website && (
+            {toSafeHref(company.website) && (
               <a
-                href={company.website}
+                href={toSafeHref(company.website)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 font-bold text-[#003366] hover:underline dark:text-sky-400"

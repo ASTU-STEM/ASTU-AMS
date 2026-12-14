@@ -180,11 +180,19 @@ export class SurveysController {
   static async getAssignmentById(req: Request, res: Response, next: NextFunction) {
     try {
       const user = (req as any).user;
-      const alumniId = await getAlumniIdFromUser(user.userId);
       const useCase = new GetSurveyAssignmentById(assignmentRepo);
       const assignment = await useCase.execute(req.params.assignmentId);
-      if (user.role === 'ALUMNI' && assignment.alumniId !== alumniId) {
-        throw new Error('Access denied');
+      if (user.role === 'ALUMNI') {
+        const alumniId = await getAlumniIdFromUser(user.userId);
+        if (assignment.alumniId !== alumniId) {
+          return res.status(403).json({ success: false, message: 'Access denied' });
+        }
+      } else if (user.role === 'DEPARTMENT_HEAD') {
+        const deptHead = await prisma.departmentHeadProfile.findUnique({ where: { userId: user.userId } }).catch(() => null);
+        const alumni = await prisma.alumniProfile.findUnique({ where: { id: assignment.alumniId } }).catch(() => null);
+        if (!deptHead || (alumni && alumni.departmentId !== deptHead.departmentId)) {
+          return res.status(403).json({ success: false, message: 'Access denied: cross-department assignment access blocked' });
+        }
       }
       return sendSuccess(res, 'Survey assignment retrieved.', assignment);
     } catch (err) { next(err); }
@@ -192,8 +200,16 @@ export class SurveysController {
 
   static async listResponses(req: Request, res: Response, next: NextFunction) {
     try {
+      const user = (req as any).user;
       const useCase = new GetSurveyResponses(responseRepo);
-      const result = await useCase.execute();
+      let result = await useCase.execute();
+      if (user?.role === 'DEPARTMENT_HEAD') {
+        const deptHead = await prisma.departmentHeadProfile.findUnique({ where: { userId: user.userId } }).catch(() => null);
+        if (!deptHead) return res.status(403).json({ success: false, message: 'No assigned department' });
+        const deptAlumni = await prisma.alumniProfile.findMany({ where: { departmentId: deptHead.departmentId }, select: { id: true } }).catch(() => []);
+        const deptAlumniIds = new Set(deptAlumni.map((a) => a.id));
+        result = result.filter((r: any) => deptAlumniIds.has(r.alumniId));
+      }
       return sendSuccess(res, 'Survey responses retrieved.', result);
     } catch (err) { next(err); }
   }
@@ -201,11 +217,19 @@ export class SurveysController {
   static async getResponseById(req: Request, res: Response, next: NextFunction) {
     try {
       const user = (req as any).user;
-      const alumniId = await getAlumniIdFromUser(user.userId);
       const useCase = new GetSurveyResponseById(responseRepo);
       const response = await useCase.execute(req.params.responseId);
-      if (user.role === 'ALUMNI' && response.alumniId !== alumniId) {
-        throw new Error('Access denied');
+      if (user.role === 'ALUMNI') {
+        const alumniId = await getAlumniIdFromUser(user.userId);
+        if (response.alumniId !== alumniId) {
+          return res.status(403).json({ success: false, message: 'Access denied' });
+        }
+      } else if (user.role === 'DEPARTMENT_HEAD') {
+        const deptHead = await prisma.departmentHeadProfile.findUnique({ where: { userId: user.userId } }).catch(() => null);
+        const alumni = await prisma.alumniProfile.findUnique({ where: { id: response.alumniId } }).catch(() => null);
+        if (!deptHead || (alumni && alumni.departmentId !== deptHead.departmentId)) {
+          return res.status(403).json({ success: false, message: 'Access denied: cross-department response access blocked' });
+        }
       }
       return sendSuccess(res, 'Survey response retrieved.', response);
     } catch (err) { next(err); }
@@ -478,8 +502,16 @@ export class SurveysController {
 
   static async getResponsesBySurvey(req: Request, res: Response, next: NextFunction) {
     try {
+      const user = (req as any).user;
       const { templateId } = req.params;
-      const responses = await responseRepo.findBySurveyId(templateId);
+      let responses = await responseRepo.findBySurveyId(templateId);
+      if (user?.role === 'DEPARTMENT_HEAD') {
+        const deptHead = await prisma.departmentHeadProfile.findUnique({ where: { userId: user.userId } }).catch(() => null);
+        if (!deptHead) return res.status(403).json({ success: false, message: 'No assigned department' });
+        const deptAlumni = await prisma.alumniProfile.findMany({ where: { departmentId: deptHead.departmentId }, select: { id: true } }).catch(() => []);
+        const deptAlumniIds = new Set(deptAlumni.map((a) => a.id));
+        responses = responses.filter((r: any) => deptAlumniIds.has(r.alumniId));
+      }
       return sendSuccess(res, 'Responses retrieved.', responses);
     } catch (err) { next(err); }
   }

@@ -503,18 +503,13 @@ export class UnifiedChatController {
 
       const result = await (prisma.directMessage as any).updateMany({
         where: {
-          OR: [
+          AND: [
+            { receiverId: { in: myIds } },
             { senderId: { in: partnerIds } },
-            { receiverId: { in: myIds }, senderId: { in: partnerIds } },
-            { alumniId: { in: partnerIds } },
-            { employerId: { in: partnerIds } }
+            { isRead: false },
           ],
-          NOT: {
-            senderId: { in: myIds }
-          },
-          isRead: false
         },
-        data: { isRead: true }
+        data: { isRead: true },
       });
 
       return sendSuccess(res, 'Messages marked as read successfully.', { updated: result.count });
@@ -536,9 +531,17 @@ export class UnifiedChatController {
       const msg = await (prisma.directMessage as any).findUnique({ where: { id: messageId } });
       if (!msg) return res.status(404).json({ success: false, message: 'Message not found' });
 
-      const isSender = myIds.includes(msg.senderId) || (msg.sender === 'EMPLOYER' && employerProfile) || (msg.sender === 'ALUMNI' && alumniProfile);
+      const isParticipant = myIds.includes(msg.senderId) || myIds.includes(msg.receiverId);
+      if (!isParticipant) {
+        return res.status(403).json({ success: false, message: 'Access denied: you are not a participant in this message.' });
+      }
 
-      if (deleteForEveryone && isSender) {
+      const isSender = myIds.includes(msg.senderId);
+
+      if (deleteForEveryone) {
+        if (!isSender) {
+          return res.status(403).json({ success: false, message: 'Only the message sender can delete for everyone.' });
+        }
         await (prisma.directMessage as any).update({
           where: { id: messageId },
           data: { isDeleted: true }
@@ -727,9 +730,27 @@ export class UnifiedChatController {
         }
       } catch (_) { }
 
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-      const joinLink = meetingLink || `${frontendUrl}/alumni/dashboard?callId=${callId || 'ASTU-MEET-' + Date.now()}`;
-      const meetingId = callId || `ASTU-MEET-${Date.now()}`;
+      const { sanitizeHtml } = require('../../../core/utils/security.utils');
+      const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+      const meetingId = String(callId || `ASTU-MEET-${Date.now()}`).replace(/[^\w\-]/g, '');
+
+      // Restrict meeting links to the configured frontend origin (prevent open phishing relay)
+      let joinLink = `${frontendUrl}/alumni/dashboard?callId=${encodeURIComponent(meetingId)}`;
+      if (meetingLink && typeof meetingLink === 'string') {
+        try {
+          const parsedLink = new URL(meetingLink);
+          const allowedOrigin = new URL(frontendUrl).origin;
+          if (parsedLink.origin === allowedOrigin && (parsedLink.protocol === 'https:' || parsedLink.protocol === 'http:')) {
+            joinLink = parsedLink.toString();
+          }
+        } catch {
+          // Ignore malformed external links and stick to canonical portal link
+        }
+      }
+
+      const safeSenderName = sanitizeHtml(senderName);
+      const safeMeetingId = sanitizeHtml(meetingId);
+      const safeJoinLink = sanitizeHtml(joinLink);
 
       const emailHtml = `
         <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; background-color: #ffffff;">
@@ -744,18 +765,18 @@ export class UnifiedChatController {
           <div style="padding: 28px 24px;">
             <p style="color: #334155; font-size: 15px; line-height: 1.7;">Hello,</p>
             <p style="color: #334155; font-size: 15px; line-height: 1.7;">
-              <strong>${senderName}</strong> has invited you to join an HD Video Meeting on the ASTU Alumni & Mentorship Collaboration Platform.
+              <strong>${safeSenderName}</strong> has invited you to join an HD Video Meeting on the ASTU Alumni & Mentorship Collaboration Platform.
             </p>
 
             <div style="background: linear-gradient(135deg, #f0f9ff 0%, #ecfdf5 100%); border: 1px solid #bae6fd; border-radius: 12px; padding: 20px; margin: 24px 0;">
               <table style="width: 100%; border-collapse: collapse;">
                 <tr>
                   <td style="padding: 6px 0; color: #64748b; font-size: 13px; font-weight: 600;">Meeting ID:</td>
-                  <td style="padding: 6px 0; color: #0f172a; font-size: 13px; font-weight: 700; font-family: monospace;">${meetingId}</td>
+                  <td style="padding: 6px 0; color: #0f172a; font-size: 13px; font-weight: 700; font-family: monospace;">${safeMeetingId}</td>
                 </tr>
                 <tr>
                   <td style="padding: 6px 0; color: #64748b; font-size: 13px; font-weight: 600;">Host:</td>
-                  <td style="padding: 6px 0; color: #0f172a; font-size: 13px; font-weight: 700;">${senderName}</td>
+                  <td style="padding: 6px 0; color: #0f172a; font-size: 13px; font-weight: 700;">${safeSenderName}</td>
                 </tr>
                 <tr>
                   <td style="padding: 6px 0; color: #64748b; font-size: 13px; font-weight: 600;">Platform:</td>
@@ -765,13 +786,13 @@ export class UnifiedChatController {
             </div>
 
             <div style="text-align: center; margin: 32px 0;">
-              <a href="${joinLink}" style="background: linear-gradient(135deg, #003366, #1d9e75); color: #ffffff; padding: 16px 40px; text-decoration: none; border-radius: 12px; font-weight: 700; font-size: 16px; display: inline-block; box-shadow: 0 4px 14px rgba(0,77,153,0.3);">
+              <a href="${safeJoinLink}" style="background: linear-gradient(135deg, #003366, #1d9e75); color: #ffffff; padding: 16px 40px; text-decoration: none; border-radius: 12px; font-weight: 700; font-size: 16px; display: inline-block; box-shadow: 0 4px 14px rgba(0,77,153,0.3);">
                 🎥 Join Video Meeting Now
               </a>
             </div>
 
             <p style="color: #94a3b8; font-size: 12px; text-align: center; margin-top: 8px;">
-              Or copy this link: <a href="${joinLink}" style="color: #3b82f6; word-break: break-all;">${joinLink}</a>
+              Or copy this link: <a href="${safeJoinLink}" style="color: #3b82f6; word-break: break-all;">${safeJoinLink}</a>
             </p>
           </div>
 

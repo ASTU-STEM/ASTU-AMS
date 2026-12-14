@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../../utils/security';
+
 export interface ReportPackage {
   reportTitle: string;
   category: string;
@@ -90,9 +92,9 @@ export function generateAndDownloadReport(
   const tableHeadersHtml = headers
     .map(
       (h) =>
-        `<th style="padding: 10px 12px; background: #003580; color: #ffffff; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">${h
+        `<th style="padding: 10px 12px; background: #003580; color: #ffffff; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">${escapeHtml(h
           .replace(/([A-Z])/g, ' $1')
-          .trim()}</th>`
+          .trim())}</th>`
     )
     .join('');
 
@@ -106,7 +108,7 @@ export function generateAndDownloadReport(
                 (h) =>
                   `<td style="padding: 10px 12px; color: #1e293b; font-size: 12px; font-weight: ${
                     h.toLowerCase().includes('id') || h.toLowerCase().includes('status') ? 'bold' : 'normal'
-                  };">${row[h] !== undefined && row[h] !== null ? row[h] : '-'}</td>`
+                  };">${row[h] !== undefined && row[h] !== null ? escapeHtml(row[h]) : '-'}</td>`
               )
               .join('')}
           </tr>
@@ -121,7 +123,7 @@ export function generateAndDownloadReport(
     <!DOCTYPE html>
     <html>
       <head>
-        <title>${report.reportTitle} - ASTU Institutional Report</title>
+        <title>${escapeHtml(report.reportTitle)} - ASTU Institutional Report</title>
         <meta charset="utf-8" />
         <style>
           @page {
@@ -298,19 +300,19 @@ export function generateAndDownloadReport(
           <div class="meta-grid">
             <div class="meta-item">
               <label>Report Title</label>
-              <span>${report.reportTitle}</span>
+              <span>${escapeHtml(report.reportTitle)}</span>
             </div>
             <div class="meta-item">
               <label>Category / Domain</label>
-              <span>${report.category}</span>
+              <span>${escapeHtml(report.category)}</span>
             </div>
             <div class="meta-item">
               <label>Reporting Scope</label>
-              <span>${report.scope}</span>
+              <span>${escapeHtml(report.scope)}</span>
             </div>
             <div class="meta-item">
               <label>Generated On</label>
-              <span>${timestamp}</span>
+              <span>${escapeHtml(timestamp)}</span>
             </div>
           </div>
 

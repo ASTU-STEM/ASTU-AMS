@@ -11,8 +11,11 @@ export class PrismaJobBoardRepository implements IJobBoardRepository {
       page, limit, sort
     } = params;
 
-    // Base filter: query published/active jobs
-    const where: any = {};
+    // Base filter: only expose published and active jobs to the public
+    const where: any = {
+      status: 'PUBLISHED',
+      isActive: true,
+    };
 
     // Keyword search on title and description
     if (keyword) {
@@ -157,7 +160,7 @@ export class PrismaJobBoardRepository implements IJobBoardRepository {
       },
     });
 
-    if (!job) return null;
+    if (!job || job.status !== 'PUBLISHED' || !job.isActive) return null;
 
     const shortlistedCount = Array.isArray(job.applications)
       ? job.applications.filter((a: any) => a.status === 'SHORTLISTED' || a.status === 'ACCEPTED').length

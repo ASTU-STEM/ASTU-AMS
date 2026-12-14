@@ -12,6 +12,13 @@ import { ManageAdminProfile } from '../../application/use-cases/ManageAdminProfi
 import { ManageReports } from '../../application/use-cases/ManageReports';
 import { EmailService } from '../../../../core/services/EmailService';
 import prisma from '../../../../core/config/db';
+import {
+  assertSafeExternalUrl,
+  maskSecret,
+  revokeUserSessionsBefore,
+  sanitizeDownloadFilename,
+  sanitizeHtml,
+} from '../../../../core/utils/security.utils';
 
 const manageUsersUseCase = new ManageUsers();
 const getDashboardMetricsUseCase = new GetDashboardMetrics();
@@ -56,7 +63,7 @@ export class AdminController {
 
   async getSidebarStats(req: Request, res: Response) {
     try {
-      const adminUserId = (req as any).user?.id; // Assuming auth middleware sets this
+      const adminUserId = (req as any).user?.userId || (req as any).user?.id;
       const result = await getSidebarStatsUseCase.execute(adminUserId);
       res.json({ success: true, data: result });
     } catch (error: any) {
@@ -102,10 +109,12 @@ export class AdminController {
 
   async createUser(req: Request, res: Response) {
     try {
-      const result = await manageUsersUseCase.createUser(req.body);
+      const actorRole = (req as any).user?.role;
+      const result = await manageUsersUseCase.createUser({ ...req.body, actorRole });
       res.json({ success: true, data: result });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      const status = error.message?.includes('SUPER_ADMIN') ? 403 : 500;
+      res.status(status).json({ success: false, message: error.message });
     }
   }
 
@@ -116,20 +125,24 @@ export class AdminController {
       if (!['activate', 'suspend', 'verify'].includes(action)) {
         return res.status(400).json({ success: false, message: 'Invalid action' });
       }
-      const result = await manageUsersUseCase.updateUserStatus(id, action as any);
+      const actorRole = (req as any).user?.role;
+      const result = await manageUsersUseCase.updateUserStatus(id, action as any, actorRole);
       res.json({ success: true, data: result });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      const status = error.message?.includes('SUPER_ADMIN') ? 403 : 500;
+      res.status(status).json({ success: false, message: error.message });
     }
   }
 
   async updateUser(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const result = await manageUsersUseCase.updateUser(id, req.body);
+      const actorRole = (req as any).user?.role;
+      const result = await manageUsersUseCase.updateUser(id, { ...req.body, actorRole });
       res.json({ success: true, data: result });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      const status = error.message?.includes('SUPER_ADMIN') || error.message?.includes('Privilege') ? 403 : 500;
+      res.status(status).json({ success: false, message: error.message });
     }
   }
 
@@ -139,19 +152,25 @@ export class AdminController {
       if (!Array.isArray(ids) || !['activate', 'suspend', 'verify'].includes(action)) {
         return res.status(400).json({ success: false, message: 'Invalid payload' });
       }
-      const result = await manageUsersUseCase.bulkUpdateStatus(ids, action as any);
+      const actorRole = (req as any).user?.role;
+      const result = await manageUsersUseCase.bulkUpdateStatus(ids, action as any, actorRole);
       res.json({ success: true, data: result });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      const status = error.message?.includes('SUPER_ADMIN') ? 403 : 500;
+      res.status(status).json({ success: false, message: error.message });
     }
   }
 
   async deleteUser(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const result = await manageUsersUseCase.deleteUser(id);
+      const actorRole = (req as any).user?.role;
+      const result = await manageUsersUseCase.deleteUser(id, actorRole);
       res.json({ success: true, data: result });
     } catch (error: any) {
+      if (error.message?.includes('SUPER_ADMIN')) {
+        return res.status(403).json({ success: false, message: error.message });
+      }
       if (error.message.includes('last admin')) {
         return res.status(400).json({ success: false, message: error.message });
       }
@@ -174,10 +193,12 @@ export class AdminController {
     try {
       const { id } = req.params;
       const { newPassword } = req.body || {};
-      const result = await manageUsersUseCase.resetPassword(id, newPassword);
+      const actorRole = (req as any).user?.role;
+      const result = await manageUsersUseCase.resetPassword(id, newPassword, actorRole);
       res.json({ success: true, data: result });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      const status = error.message?.includes('SUPER_ADMIN') ? 403 : 500;
+      res.status(status).json({ success: false, message: error.message });
     }
   }
 
@@ -629,7 +650,29 @@ export class AdminController {
     try {
       const settings = await manageSettingsUseCase.getSettings();
       const totalSisRecords = await prisma.registrarStudent.count().catch(() => 0);
-      res.json({ success: true, data: { ...settings, totalSisRecords } });
+
+      // Mask sensitive secrets before sending settings payload to browser
+      const maskedSettings = {
+        ...settings,
+        email: settings.email
+          ? {
+            ...settings.email,
+            smtpPassword: maskSecret(settings.email.smtpPassword),
+          }
+          : settings.email,
+        integrations: settings.integrations
+          ? {
+            ...settings.integrations,
+            regApiKey: maskSecret(settings.integrations.regApiKey),
+            openRouterApiKey: maskSecret(settings.integrations.openRouterApiKey),
+            chapaSecretKey: maskSecret(settings.integrations.chapaSecretKey),
+            diditApiKey: maskSecret(settings.integrations.diditApiKey),
+            smsGatewayPass: maskSecret(settings.integrations.smsGatewayPass),
+          }
+          : settings.integrations,
+      };
+
+      res.json({ success: true, data: { ...maskedSettings, totalSisRecords } });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
     }
@@ -669,7 +712,7 @@ export class AdminController {
           return res.status(400).json({ success: false, message: 'OpenRouter API Key is missing. Please enter a valid key.' });
         }
         const axios = require('axios');
-        
+
         // 1. Try official OpenRouter API key verification endpoint
         try {
           const keyCheck = await axios.get('https://openrouter.ai/api/v1/auth/key', {
@@ -724,11 +767,14 @@ export class AdminController {
           throw lastErr;
         }
       } else if (type === 'registrar') {
-        const endpoint = config?.regApiEndpoint || process.env.REGISTRAR_API_URL || 'https://registrar.astu.edu.et/api/v1';
-        const apiKey = config?.regApiKey || process.env.REGISTRAR_API_KEY;
+        const defaultEndpoint = process.env.REGISTRAR_API_URL || 'https://registrar.astu.edu.et/api/v1';
+        const endpoint = String(config?.regApiEndpoint || defaultEndpoint).replace(/\/+$/, '');
+        await assertSafeExternalUrl(endpoint);
+        // Never send server env REGISTRAR_API_KEY to a custom/caller-supplied URL
+        const apiKey = config?.regApiKey || (endpoint === defaultEndpoint.replace(/\/+$/, '') ? process.env.REGISTRAR_API_KEY : '');
         const axios = require('axios');
         await axios.get(`${endpoint}/health`, {
-          headers: { Authorization: `Bearer ${apiKey}` },
+          headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
           timeout: 8000,
         }).catch(() => null);
         const latency = Date.now() - startTime;
@@ -789,11 +835,9 @@ export class AdminController {
         });
       }
 
-      const latency = Date.now() - startTime;
-      return res.json({
-        success: true,
-        message: `Integration connection test passed (${latency}ms).`,
-        latency,
+      return res.status(400).json({
+        success: false,
+        message: 'Unsupported integration type.',
       });
     } catch (error: any) {
       return res.status(400).json({
@@ -862,13 +906,13 @@ export class AdminController {
               html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px;">
                   <h2 style="color: #003580; margin-bottom: 8px;">🎓 ASTU Giving Campaign Launched</h2>
-                  <h3 style="color: #1e293b; margin-top: 0; font-size: 18px;">${title}</h3>
+                  <h3 style="color: #1e293b; margin-top: 0; font-size: 18px;">${sanitizeHtml(title)}</h3>
                   <p style="background: #f0fdf4; padding: 12px 16px; border-left: 4px solid #10b981; font-weight: bold; color: #047857; border-radius: 6px;">
-                    Target Goal: ${targetGoal.toLocaleString()} ETB | Category: ${category}
+                    Target Goal: ${Number(targetGoal).toLocaleString()} ETB | Category: ${sanitizeHtml(category)}
                   </p>
-                  <p style="color: #475569; line-height: 1.6;">${description || 'Support ASTU causes and make a lasting impact for future generations.'}</p>
+                  <p style="color: #475569; line-height: 1.6;">${sanitizeHtml(description || 'Support ASTU causes and make a lasting impact for future generations.')}</p>
                   <div style="margin-top: 24px;">
-                    <a href="http://localhost:5173/alumni/donations" style="background: #003580; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
+                    <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/alumni/donations" style="background: #003580; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
                       View & Support Campaign
                     </a>
                   </div>
@@ -1016,7 +1060,7 @@ export class AdminController {
             details: 'Super Admin updated module governance configuration and security posture',
           },
         });
-      } catch (_) {}
+      } catch (_) { }
 
       res.json({ success: true, data: setting.value, message: 'Module governance saved successfully to database' });
     } catch (error: any) {
@@ -1081,7 +1125,7 @@ export class AdminController {
         ]);
         const estimatedMB = ((users * 2.5 + alumni * 8.2 + logs * 1.5 + registrar * 4.1 + 1500) / 1024).toFixed(1);
         realDbSize = `${estimatedMB} MB`;
-      } catch (_) {}
+      } catch (_) { }
 
       // 2. Database Backups
       let backupsSetting = await prisma.systemSetting.findUnique({ where: { key: 'BACKUP_HISTORY' } });
@@ -1132,11 +1176,19 @@ export class AdminController {
         loginTime: new Date(u.updatedAt || u.createdAt).toLocaleString(),
       }));
 
-      // 4. API Keys
+      // 4. API Keys (strip raw secrets, only expose masked prefixes)
       let apiKeysSetting = await prisma.systemSetting.findUnique({ where: { key: 'API_KEYS' } });
       let apiKeys: any[] = apiKeysSetting && Array.isArray(apiKeysSetting.value) ? (apiKeysSetting.value as any[]) : [];
-      // Sanitize out any old mock seed keys
-      apiKeys = apiKeys.filter((k) => k && k.name && !(k.name === 'Production API Key' && k.created === '2026-01-12'));
+      apiKeys = apiKeys
+        .filter((k) => k && k.name && !(k.name === 'Production API Key' && k.created === '2026-01-12'))
+        .map((k) => ({
+          id: k.id,
+          name: k.name,
+          keyPrefix: k.keyPrefix || (k.keySecret ? `${String(k.keySecret).slice(0, 11)}••••` : 'astu_ak_••••'),
+          created: k.created,
+          lastUsed: k.lastUsed,
+          status: k.status,
+        }));
 
       // 5. IP Whitelist
       let whitelistSetting = await prisma.systemSetting.findUnique({ where: { key: 'IP_WHITELIST' } });
@@ -1233,7 +1285,7 @@ export class AdminController {
 
   async downloadDatabaseBackupFile(req: Request, res: Response) {
     try {
-      const filename = String(req.query.file || 'astu_database_backup.sql');
+      const filename = sanitizeDownloadFilename(String(req.query.file || 'astu_database_backup.sql'), 'astu_database_backup.sql');
       const userCount = await prisma.user.count().catch(() => 0);
       const studentCount = await prisma.alumniProfile.count().catch(() => 0);
 
@@ -1296,6 +1348,17 @@ ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = EXCL
         create: { key: 'REVOKED_SESSIONS', value: updatedRevoked },
       });
 
+      const revokedBeforeSec = Math.floor(Date.now() / 1000);
+      revokeUserSessionsBefore(user, revokedBeforeSec);
+      const tsSetting = await prisma.systemSetting.findUnique({ where: { key: 'REVOKED_USER_TIMESTAMPS' } }).catch(() => null);
+      const tsMap: Record<string, number> = tsSetting?.value && typeof tsSetting.value === 'object' ? { ...(tsSetting.value as any) } : {};
+      tsMap[String(user).toLowerCase().trim()] = revokedBeforeSec;
+      await prisma.systemSetting.upsert({
+        where: { key: 'REVOKED_USER_TIMESTAMPS' },
+        update: { value: tsMap, updatedAt: new Date() },
+        create: { key: 'REVOKED_USER_TIMESTAMPS', value: tsMap },
+      });
+
       await prisma.auditLog.create({
         data: {
           action: 'REVOKE_USER_SESSION',
@@ -1338,6 +1401,20 @@ ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = EXCL
         create: { key: 'REVOKED_SESSIONS', value: allOtherEmails },
       });
 
+      const revokedBeforeSec = Math.floor(Date.now() / 1000);
+      const tsMap: Record<string, number> = {};
+      for (const email of allOtherEmails) {
+        if (email) {
+          revokeUserSessionsBefore(email, revokedBeforeSec);
+          tsMap[email.toLowerCase().trim()] = revokedBeforeSec;
+        }
+      }
+      await prisma.systemSetting.upsert({
+        where: { key: 'REVOKED_USER_TIMESTAMPS' },
+        update: { value: tsMap, updatedAt: new Date() },
+        create: { key: 'REVOKED_USER_TIMESTAMPS', value: tsMap },
+      });
+
       await prisma.auditLog.create({
         data: {
           action: 'REVOKE_ALL_SESSIONS',
@@ -1370,22 +1447,25 @@ ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = EXCL
 
       const randomBytes = crypto.randomBytes(16).toString('hex');
       const apiKeySecret = `astu_ak_${randomBytes}`;
+      const keyHash = crypto.createHash('sha256').update(apiKeySecret).digest('hex');
+      const keyPrefix = `${apiKeySecret.slice(0, 12)}••••`;
       const now = new Date();
 
       let keysSetting = await prisma.systemSetting.findUnique({ where: { key: 'API_KEYS' } });
       let currentKeys: any[] = keysSetting && Array.isArray(keysSetting.value) ? (keysSetting.value as any[]) : [];
       currentKeys = currentKeys.filter((k) => k && k.name && !(k.name === 'Production API Key' && k.created === '2026-01-12'));
 
-      const newKey = {
+      const storedKey = {
         id: crypto.randomUUID(),
         name: name.trim(),
-        keySecret: apiKeySecret,
+        keyHash,
+        keyPrefix,
         created: now.toLocaleDateString(),
         lastUsed: 'Never',
         status: 'Active',
       };
 
-      const updatedKeys = [newKey, ...currentKeys];
+      const updatedKeys = [storedKey, ...currentKeys];
 
       await prisma.systemSetting.upsert({
         where: { key: 'API_KEYS' },
@@ -1396,11 +1476,26 @@ ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = EXCL
       await prisma.auditLog.create({
         data: {
           action: 'CREATE_API_KEY',
-          details: `Created new API key "${newKey.name}" (${apiKeySecret.slice(0, 12)}...)`,
+          details: `Created new API key "${storedKey.name}" (${keyPrefix})`,
         },
       });
 
-      res.json({ success: true, data: updatedKeys, message: `API Key "${newKey.name}" generated successfully.` });
+      // Expose raw key secret strictly once upon creation; never persist plaintext secret
+      const maskedList = updatedKeys.map((k) => ({
+        id: k.id,
+        name: k.name,
+        keyPrefix: k.keyPrefix || 'astu_ak_••••',
+        created: k.created,
+        lastUsed: k.lastUsed,
+        status: k.status,
+      }));
+
+      res.json({
+        success: true,
+        data: maskedList,
+        createdKey: { id: storedKey.id, name: storedKey.name, keySecret: apiKeySecret, keyPrefix },
+        message: `API Key "${storedKey.name}" generated successfully. Copy it now; it cannot be displayed again.`,
+      });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
     }

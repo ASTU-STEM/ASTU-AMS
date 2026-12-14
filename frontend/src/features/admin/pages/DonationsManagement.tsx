@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { escapeHtml } from '../../../utils/security';
 import { createPortal } from 'react-dom';
 import {
   Heart,
@@ -373,7 +374,7 @@ export default function DonationsManagement() {
           </div>
           <div style="text-align: right; font-size: 11px; color: #475569;">
             <div><strong>Report Date:</strong> ${new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</div>
-            <div><strong>Cause Filter:</strong> ${donorCauseFilter === 'ALL' ? 'All Causes' : donorCauseFilter}</div>
+            <div><strong>Cause Filter:</strong> ${donorCauseFilter === 'ALL' ? 'All Causes' : escapeHtml(donorCauseFilter)}</div>
           </div>
         </div>
 
@@ -411,12 +412,12 @@ export default function DonationsManagement() {
                 (d, idx) => `
               <tr>
                 <td>${idx + 1}</td>
-                <td><strong>${d.alumni?.fullName || 'Anonymous Donor'}</strong></td>
-                <td>${d.alumni?.email || 'N/A'}</td>
-                <td>${d.campaign?.title || 'General Giving Fund'}</td>
-                <td><strong style="color: #059669;">${d.amount.toLocaleString()} ETB</strong></td>
-                <td style="font-family: monospace;">${d.paymentRef || 'ASTU-DON-CHAPA'}</td>
-                <td>${new Date(d.createdAt).toLocaleDateString()}</td>
+                <td><strong>${escapeHtml(d.alumni?.fullName || 'Anonymous Donor')}</strong></td>
+                <td>${escapeHtml(d.alumni?.email || 'N/A')}</td>
+                <td>${escapeHtml(d.campaign?.title || 'General Giving Fund')}</td>
+                <td><strong style="color: #059669;">${escapeHtml(d.amount.toLocaleString())} ETB</strong></td>
+                <td style="font-family: monospace;">${escapeHtml(d.paymentRef || 'ASTU-DON-CHAPA')}</td>
+                <td>${escapeHtml(new Date(d.createdAt).toLocaleDateString())}</td>
                 <td><span class="badge">VERIFIED CHAPA</span></td>
               </tr>
             `

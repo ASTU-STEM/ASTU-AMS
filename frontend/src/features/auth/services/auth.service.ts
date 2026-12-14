@@ -87,9 +87,13 @@ export const authService = {
   },
 
   // ==================== TOGGLE 2FA ====================
-  async toggle2FA(enabled: boolean): Promise<ApiResult<any>> {
+  async toggle2FA(enabled: boolean, twoFactorCode?: string, password?: string): Promise<ApiResult<any>> {
     try {
-      const response = await apiClient.put('/auth/toggle-2fa', { enabled });
+      const response = await apiClient.put('/auth/toggle-2fa', {
+        enabled,
+        ...(twoFactorCode ? { twoFactorCode } : {}),
+        ...(password ? { password } : {}),
+      });
       return { ok: true, data: response.data, message: response.data?.message || '2FA status updated' };
     } catch (error: any) {
       return { ok: false, errorCode: 'TOGGLE_2FA_FAILED', message: error.response?.data?.message || 'Failed to update 2FA status.' };

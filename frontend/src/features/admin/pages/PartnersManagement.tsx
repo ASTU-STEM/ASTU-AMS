@@ -192,8 +192,9 @@ export default function PartnersManagement() {
 
   // ── COMPANY HANDLERS ──
   const handleLogoFileUpload = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please upload an image file (PNG, JPG, SVG, WebP)');
+    const allowedLogoMimes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
+    if (!allowedLogoMimes.includes(file.type.toLowerCase())) {
+      toast.error('Please upload a raster image file (PNG, JPG, WebP, GIF)');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {

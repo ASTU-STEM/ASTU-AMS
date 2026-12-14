@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef } from 'react';
 import { DocumentProcessingRequest } from '../types/registrar.types';
 import toast from 'react-hot-toast';
 import { X, Upload, Download, FileText, CheckCircle, XCircle, ExternalLink, Eye } from 'lucide-react';
+import { openAuthenticatedUpload } from '../../../utils/security';
 
 const UPLOAD_BASE = import.meta.env.VITE_API_BASE_URL?.replace('/api', '') || 'http://localhost:5000';
 
@@ -455,11 +456,11 @@ export const DocumentProcessingTab: React.FC<DocumentProcessingTabProps> = ({
                         </button>
                       )}
                       {normalizeStatus(doc.status) === 'APPROVED' && doc.issuedDocumentUrl && (
-                        <a href={getDocumentUrl(doc.issuedDocumentUrl)} target="_blank" rel="noopener noreferrer"
-                          className="px-2 py-1 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg text-[10px] font-bold hover:bg-indigo-100 transition-all flex items-center gap-1">
+                        <button type="button" onClick={() => openAuthenticatedUpload(getDocumentUrl(doc.issuedDocumentUrl), 'issued-document.pdf').catch(() => toast.error('Unable to open protected issued document'))}
+                          className="px-2 py-1 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg text-[10px] font-bold hover:bg-indigo-100 transition-all flex items-center gap-1 cursor-pointer">
                           <Download className="h-3 w-3" />
                           Issued Doc
-                        </a>
+                        </button>
                       )}
                     </div>
                   </td>
@@ -895,12 +896,12 @@ export const DocumentProcessingTab: React.FC<DocumentProcessingTabProps> = ({
                           {previewDoc.fileUrls && previewDoc.fileUrls.length > 0 ? (
                             <div className="space-y-2">
                               {previewDoc.fileUrls.map((url, idx) => (
-                                <a key={idx} href={getDocumentUrl(url)} target="_blank" rel="noopener noreferrer"
-                                  className="flex items-center gap-2 rounded-xl bg-white p-3 border border-slate-200 hover:bg-slate-50 transition-colors">
+                                <button key={idx} type="button" onClick={() => openAuthenticatedUpload(getDocumentUrl(url)).catch(() => toast.error('Unable to open protected attachment'))}
+                                  className="w-full text-left flex items-center gap-2 rounded-xl bg-white p-3 border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer">
                                   <FileText className="h-5 w-5 text-blue-600 flex-shrink-0" />
                                   <span className="text-xs font-bold text-slate-800 flex-1 truncate">Requester Attachment {idx + 1}</span>
                                   <ExternalLink className="h-4 w-4 text-slate-400" />
-                                </a>
+                                </button>
                               ))}
                             </div>
                           ) : (
@@ -934,12 +935,12 @@ export const DocumentProcessingTab: React.FC<DocumentProcessingTabProps> = ({
                         <div className="pt-2 border-t border-slate-200">
                           <h5 className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 mb-2">Registrar Issued Document Status</h5>
                           {previewDoc.issuedDocumentUrl ? (
-                            <a href={getDocumentUrl(previewDoc.issuedDocumentUrl)} target="_blank" rel="noopener noreferrer" download
-                              className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3.5 border border-emerald-200 hover:bg-emerald-100 transition-colors">
+                            <button type="button" onClick={() => openAuthenticatedUpload(getDocumentUrl(previewDoc.issuedDocumentUrl), 'official-document.pdf').catch(() => toast.error('Unable to download protected document'))}
+                              className="w-full text-left flex items-center gap-2 rounded-xl bg-emerald-50 p-3.5 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer">
                               <Download className="h-5 w-5 text-emerald-600 flex-shrink-0" />
                               <span className="text-xs font-bold text-emerald-900 flex-1">Download Issued Official Document</span>
                               <ExternalLink className="h-4 w-4 text-emerald-600" />
-                            </a>
+                            </button>
                           ) : (
                             <div className="bg-amber-50/80 p-3 rounded-xl border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
                               <span className="material-symbols-outlined text-sm text-amber-600">hourglass_top</span>

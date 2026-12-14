@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { employerService } from '../services/employer.service';
 import toast from 'react-hot-toast';
+import { toSafeHref } from '../../../utils/security';
 
 interface PremiumListingModalProps {
   isOpen: boolean;
@@ -247,13 +248,13 @@ export const PremiumListingModal: React.FC<PremiumListingModalProps> = ({
               <div className="p-4 rounded-2xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-800/50 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="text-xs text-gray-600 dark:text-slate-300 space-y-1">
                   <p className="font-bold text-gray-900 dark:text-white">Complete your payment securely:</p>
-                  <p>Option 1: Click <a href={chapaCheckout.checkout_url} target="_blank" rel="noreferrer" className="text-amber-600 underline font-bold">Open Chapa Hosted Page</a> to pay in browser tab.</p>
+                  <p>Option 1: Click <a href={toSafeHref(chapaCheckout.checkout_url) || '#'} target="_blank" rel="noopener noreferrer" className="text-amber-600 underline font-bold">Open Chapa Hosted Page</a> to pay in browser tab.</p>
                   <p>Option 2: Click <strong>"Verify & Activate Premium"</strong> below once completed.</p>
                 </div>
                 <a
-                  href={chapaCheckout.checkout_url}
+                  href={toSafeHref(chapaCheckout.checkout_url) || '#'}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold whitespace-nowrap shadow-sm"
                 >
                   🔗 Open Chapa Tab ↗

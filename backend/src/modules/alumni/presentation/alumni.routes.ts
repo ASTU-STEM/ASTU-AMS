@@ -4,7 +4,7 @@ import { authenticateJWT } from '../../../core/middleware/auth.middleware';
 import { requireRoles } from '../../../core/middleware/role.middleware';
 import { Role } from '@prisma/client';
 import { asyncHandler } from '../../../core/utils/asyncHandler';
-import { uploadMiddleware } from '../../../core/middlewares/upload.middleware';
+import { uploadMiddleware, validateUploadedFilesMagic } from '../../../core/middlewares/upload.middleware';
 
 const router = Router();
 
@@ -17,7 +17,7 @@ router.post('/connect', asyncHandler(AlumniController.connectAlumni));
 
 // Profile
 router.get('/me', asyncHandler(AlumniController.getMe));
-router.put('/me', uploadMiddleware.fields([{ name: 'avatar', maxCount: 1 }, { name: 'resume', maxCount: 1 }]), asyncHandler(AlumniController.updateMe));
+router.put('/me', uploadMiddleware.fields([{ name: 'avatar', maxCount: 1 }, { name: 'resume', maxCount: 1 }]), validateUploadedFilesMagic, asyncHandler(AlumniController.updateMe));
 
 // Work Experience
 router.post('/experiences', asyncHandler(AlumniController.addExperience));
@@ -25,9 +25,9 @@ router.put('/experiences/:id', asyncHandler(AlumniController.updateExperience));
 router.delete('/experiences/:id', asyncHandler(AlumniController.deleteExperience));
 
 // Files
-router.post('/upload', uploadMiddleware.fields([{ name: 'cv', maxCount: 1 }, { name: 'profilePicture', maxCount: 1 }, { name: 'avatar', maxCount: 1 }]), asyncHandler(AlumniController.uploadFiles));
-router.post('/upload-certificate', uploadMiddleware.single('certificateImage'), asyncHandler(AlumniController.uploadCertificate));
-router.post('/upload-document-file', uploadMiddleware.single('documentFile'), asyncHandler(AlumniController.uploadDocumentFile));
+router.post('/upload', uploadMiddleware.fields([{ name: 'cv', maxCount: 1 }, { name: 'profilePicture', maxCount: 1 }, { name: 'avatar', maxCount: 1 }]), validateUploadedFilesMagic, asyncHandler(AlumniController.uploadFiles));
+router.post('/upload-certificate', uploadMiddleware.single('certificateImage'), validateUploadedFilesMagic, asyncHandler(AlumniController.uploadCertificate));
+router.post('/upload-document-file', uploadMiddleware.single('documentFile'), validateUploadedFilesMagic, asyncHandler(AlumniController.uploadDocumentFile));
 
 // Documents & Chapa Payment
 router.post('/document-requests', asyncHandler(AlumniController.requestDocument));

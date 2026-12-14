@@ -13,10 +13,7 @@ export const createEmployerProfileSchema = z.object({
   contactEmail: z.string().email().optional().nullable(),
   phone: z.string().optional().nullable(),
   tin: z.string().optional().nullable(),
-  isPremium: z.boolean().optional(),
   partnerships: z.array(z.string()).optional(),
-  verificationStatus: z.string().optional(),
-  ndaSigned: z.boolean().optional(),
 });
 
 export const updateEmployerProfileSchema = z.object({
@@ -32,10 +29,7 @@ export const updateEmployerProfileSchema = z.object({
   contactEmail: z.string().email().optional().nullable(),
   phone: z.string().optional().nullable(),
   tin: z.string().optional().nullable(),
-  isPremium: z.boolean().optional(),
   partnerships: z.array(z.string()).optional(),
-  verificationStatus: z.string().optional(),
-  ndaSigned: z.boolean().optional(),
 });
 
 export const jobSchema = z.object({

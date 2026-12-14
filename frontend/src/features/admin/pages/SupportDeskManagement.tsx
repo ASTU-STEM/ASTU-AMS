@@ -4,6 +4,7 @@ import AdminPageHeader from '../components/AdminPageHeader';
 import { LifeBuoy, Search, Filter, Mail, CheckCircle2, Clock, AlertTriangle, Eye, Send, FileText, Check, X, ShieldAlert } from 'lucide-react';
 import toast from 'react-hot-toast';
 import apiClient from '../../../services/api';
+import { openAuthenticatedUpload } from '../../../utils/security';
 
 interface SupportTicket {
   id: string;
@@ -360,15 +361,14 @@ export default function SupportDeskManagement() {
                   <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider mb-2">Attached Screenshots / Files</h4>
                   <div className="flex flex-wrap gap-2.5">
                     {selectedTicket.attachments.map((att, i) => (
-                      <a
+                      <button
                         key={i}
-                        href={`${(import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/api\/?$/, '')}/uploads/Support/${att}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 rounded-xl text-xs font-bold border border-slate-250 shadow-2xs transition-all flex items-center gap-2 hover:border-astu-navy"
+                        type="button"
+                        onClick={() => openAuthenticatedUpload(`/uploads/Support/${encodeURIComponent(att)}`, att).catch(() => toast.error('Unable to open protected attachment'))}
+                        className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 rounded-xl text-xs font-bold border border-slate-250 shadow-2xs transition-all flex items-center gap-2 hover:border-astu-navy cursor-pointer"
                       >
                         <span className="text-astu-navy">📎 View Attachment {i + 1}</span>
-                      </a>
+                      </button>
                     ))}
                   </div>
                 </div>

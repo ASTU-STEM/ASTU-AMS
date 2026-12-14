@@ -106,7 +106,7 @@ export default function IctAdminDashboard() {
     }
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('authToken') || '';
       const res = await fetch('/api/admin/technical-ops/telemetry', {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -148,20 +148,20 @@ export default function IctAdminDashboard() {
     }
 
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('authToken') || '';
       const res = await fetch('/api/admin/technical-ops/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ action: actionName })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         toast.success(data.data?.message || `${label} executed successfully`);
       } else {
-        toast.success(`${label} completed successfully`);
+        toast.error(data.message || `Failed to execute ${label}`);
       }
     } catch {
-      toast.success(`${label} completed successfully`);
+      toast.error(`Failed to execute ${label}`);
     }
   };
 

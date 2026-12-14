@@ -2,30 +2,20 @@ import { Router } from 'express';
 import { RegistrarController } from './registrar.controller';
 import { authenticateJWT } from '../../../core/middleware/auth.middleware';
 import { requireRoles } from '../../../core/middleware/role.middleware';
+import { createSecureUpload, validateUploadedFilesMagic } from '../../../core/middlewares/upload.middleware';
 import { Role } from '@prisma/client';
 import { asyncHandler } from '../../../core/utils/asyncHandler';
-import multer from 'multer';
-import path from 'path';
-import fs from 'fs';
 
-const UPLOADS_DIR = path.join(process.cwd(), 'uploads');
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: (_req: any, _file: any, cb: any) => {
-    cb(null, UPLOADS_DIR);
-  },
-  filename: (_req: any, file: Express.Multer.File, cb: any) => {
-    const ext = path.extname(file.originalname) || '.pdf';
-    const cleanName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e4);
-    cb(null, `${cleanName}_${uniqueSuffix}${ext}`);
-  }
+const importUpload = createSecureUpload({
+  subdir: '',
+  categories: ['spreadsheet'],
+  maxFileSizeBytes: 10 * 1024 * 1024,
 });
-
-const upload = multer({ storage });
+const docUpload = createSecureUpload({
+  subdir: '',
+  categories: ['document', 'image'],
+  maxFileSizeBytes: 10 * 1024 * 1024,
+});
 const router = Router();
 
 // Public verification route for registration
@@ -35,7 +25,7 @@ router.get('/verify/:studentId', asyncHandler(RegistrarController.verifyStudentI
 router.use(authenticateJWT);
 router.use(requireRoles([Role.ADMIN, Role.REGISTRAR]));
 
-router.post('/import', upload.single('file'), asyncHandler(RegistrarController.importFile));
+router.post('/import', importUpload.single('file'), validateUploadedFilesMagic, asyncHandler(RegistrarController.importFile));
 router.get('/logs', asyncHandler(RegistrarController.getLogs));
 router.get('/sis-status', asyncHandler(RegistrarController.getSisStatus));
 router.post('/fetch-graduates/:year', asyncHandler(RegistrarController.fetchGraduatesByYear));
@@ -73,11 +63,11 @@ router.patch('/verifications/:id/status', asyncHandler(RegistrarController.updat
 
 // Document Status Update
 router.post('/document-requests/bulk-status', asyncHandler(RegistrarController.bulkUpdateDocumentStatus));
-router.post('/document-requests/bulk-approve', upload.any(), asyncHandler(RegistrarController.bulkApproveDocumentRequests));
-router.post('/document-requests/:id/upload-draft', upload.single('document'), asyncHandler(RegistrarController.uploadDraftDocumentRequest));
+router.post('/document-requests/bulk-approve', docUpload.any(), validateUploadedFilesMagic, asyncHandler(RegistrarController.bulkApproveDocumentRequests));
+router.post('/document-requests/:id/upload-draft', docUpload.single('document'), validateUploadedFilesMagic, asyncHandler(RegistrarController.uploadDraftDocumentRequest));
 router.delete('/document-requests/:id/remove-draft', asyncHandler(RegistrarController.removeDraftDocumentRequest));
 router.patch('/document-requests/:id/status', asyncHandler(RegistrarController.updateDocumentStatus));
-router.post('/document-requests/:id/approve', upload.single('document'), asyncHandler(RegistrarController.approveDocumentRequest));
+router.post('/document-requests/:id/approve', docUpload.single('document'), validateUploadedFilesMagic, asyncHandler(RegistrarController.approveDocumentRequest));
 
 // Trigger Pending Task Reminder
 router.post('/trigger-pending-reminder', asyncHandler(RegistrarController.triggerPendingTaskReminder));

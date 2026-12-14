@@ -109,9 +109,6 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({ profile, o
     if (res.ok) {
       setOtpSent(true);
       toast.success(`Verification code sent to ${email}`);
-      if (res.data?.devCode) {
-        toast(`DEV CODE: ${res.data.devCode}`, { icon: '🔑', duration: 8000 });
-      }
     } else {
       toast.error(res.message || 'Failed to send OTP code');
     }
@@ -128,9 +125,13 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({ profile, o
     setIsVerifying2FA(false);
     if (res.ok) {
       const nextState = !is2FAEnabled;
+      const toggleRes = await authService.toggle2FA(nextState, otpCode);
+      if (!toggleRes.ok) {
+        toast.error(toggleRes.message || 'Failed to update 2FA settings.');
+        return;
+      }
       setIs2FAEnabled(nextState);
       localStorage.setItem('employer_2fa_enabled', String(nextState));
-      authService.toggle2FA(nextState).catch(console.error);
       employerService.saveProfile({ ...formData, is2FAEnabled: nextState, twoFactorEnabled: nextState } as any).catch(console.error);
       toast.success(nextState ? '2FA Protection enabled successfully!' : '2FA Protection disabled.');
       setOtpSent(false);

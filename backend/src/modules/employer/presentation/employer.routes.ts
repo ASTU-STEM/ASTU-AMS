@@ -2,18 +2,39 @@ import { Router } from 'express';
 import { EmployerController } from './employer.controller';
 import { authenticateJWT } from '../../../core/middleware/auth.middleware';
 import { requireRoles } from '../../../core/middleware/role.middleware';
+import { createSecureUpload, validateUploadedFilesMagic } from '../../../core/middlewares/upload.middleware';
 import { Role } from '@prisma/client';
 import { asyncHandler } from '../../../core/utils/asyncHandler';
-import multer from 'multer';
 
-const upload = multer({ dest: 'uploads/resumes' });
+const resumeUpload = createSecureUpload({
+  subdir: 'resumes',
+  categories: ['document', 'image'],
+  maxFileSizeBytes: 5 * 1024 * 1024,
+});
+const logoUpload = createSecureUpload({
+  subdir: 'logos',
+  categories: ['image'],
+  maxFileSizeBytes: 5 * 1024 * 1024,
+});
+const verifUpload = createSecureUpload({
+  subdir: 'verification',
+  categories: ['document', 'image'],
+  maxFileSizeBytes: 10 * 1024 * 1024,
+});
+
 const router = Router();
 
 router.use(authenticateJWT);
 
 // Alumni/Public job views & application
 router.get('/jobs', requireRoles([Role.ALUMNI, Role.ADMIN]), asyncHandler(EmployerController.searchJobs));
-router.post('/jobs/:jobId/apply', requireRoles([Role.ALUMNI, Role.ADMIN]), upload.single('resume'), asyncHandler(EmployerController.applyForJob));
+router.post(
+  '/jobs/:jobId/apply',
+  requireRoles([Role.ALUMNI, Role.ADMIN]),
+  resumeUpload.single('resume'),
+  validateUploadedFilesMagic,
+  asyncHandler(EmployerController.applyForJob)
+);
 
 // Dashboard (Employer, Admin, Registrar, Department Head for analytics)
 router.get('/dashboard', requireRoles([Role.EMPLOYER, Role.ADMIN, Role.REGISTRAR, Role.DEPARTMENT_HEAD]), asyncHandler(EmployerController.getDashboardStats));
@@ -63,13 +84,23 @@ router.post('/messages', requireRoles([Role.EMPLOYER, Role.ADMIN]), asyncHandler
 router.post('/messages/:alumniId', requireRoles([Role.EMPLOYER, Role.ADMIN]), asyncHandler(EmployerController.sendMessageToAlumni));
 
 // Logo Upload & Verification Docs Upload
-const logoUpload = multer({ dest: 'uploads/logos' });
-const verifUpload = multer({ dest: 'uploads/verification' });
-router.post('/profile/logo', requireRoles([Role.EMPLOYER, Role.ADMIN]), logoUpload.single('logo'), asyncHandler(EmployerController.uploadLogo));
-router.post('/profile/verification-docs', requireRoles([Role.EMPLOYER, Role.ADMIN]), verifUpload.fields([
-  { name: 'businessLicense', maxCount: 1 },
-  { name: 'hrAuthorization', maxCount: 1 }
-]), asyncHandler(EmployerController.uploadVerificationDocs));
+router.post(
+  '/profile/logo',
+  requireRoles([Role.EMPLOYER, Role.ADMIN]),
+  logoUpload.single('logo'),
+  validateUploadedFilesMagic,
+  asyncHandler(EmployerController.uploadLogo)
+);
+router.post(
+  '/profile/verification-docs',
+  requireRoles([Role.EMPLOYER, Role.ADMIN]),
+  verifUpload.fields([
+    { name: 'businessLicense', maxCount: 1 },
+    { name: 'hrAuthorization', maxCount: 1 },
+  ]),
+  validateUploadedFilesMagic,
+  asyncHandler(EmployerController.uploadVerificationDocs)
+);
 
 // Chapa Premium & Partnerships
 router.post('/chapa/initialize-premium', requireRoles([Role.EMPLOYER, Role.ADMIN]), asyncHandler(EmployerController.initializePremiumPayment));

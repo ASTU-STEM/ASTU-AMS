@@ -10,16 +10,38 @@ import { GetTracerAnalytics } from '../application/use-cases/GetTracerAnalytics'
 import { GetAnalyticsInsights } from '../application/use-cases/GetAnalyticsInsights';
 import { GetAnalyticsRecommendations } from '../application/use-cases/GetAnalyticsRecommendations';
 
+import { Role } from '@prisma/client';
+import prisma from '../../../core/config/db';
+
 const repo = new PrismaAnalyticsRepository();
+
+async function resolveScopedDepartment(req: any): Promise<string | undefined> {
+  if (req.user?.role === Role.DEPARTMENT_HEAD) {
+    const headProfile = await prisma.departmentHeadProfile
+      .findUnique({
+        where: { userId: req.user.userId },
+        include: { department: true },
+      })
+      .catch(() => null);
+    if (!headProfile?.department) {
+      const err: any = new Error('Unauthorized: Department Head account has no assigned department.');
+      err.statusCode = 403;
+      throw err;
+    }
+    return headProfile.department.code || headProfile.department.name;
+  }
+  return req.query.department as string | undefined;
+}
 
 export class AnalyticsController {
   static async getDashboard(req: Request, res: Response, next: NextFunction) {
     try {
-      const { academicYear, department } = req.query;
+      const { academicYear } = req.query;
+      const scopedDept = await resolveScopedDepartment(req);
       const useCase = new GetAnalyticsReport(repo);
       const result = await useCase.execute({
         academicYear: academicYear as string,
-        department: department as string,
+        department: scopedDept,
       });
       return sendSuccess(res, 'Consolidated dashboard analytics retrieved successfully.', result);
     } catch (err) { next(err); }

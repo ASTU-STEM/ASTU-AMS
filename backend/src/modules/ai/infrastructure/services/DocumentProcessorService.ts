@@ -80,8 +80,16 @@ export class DocumentProcessorService {
 
   private static extractDocxText(buffer: Buffer): string {
     const zlib = require('zlib');
+    const MAX_XML_BYTES = 10 * 1024 * 1024; // 10MB decompression bomb guard
+    const MAX_SCAN_ENTRIES = 5000;
+    let scannedEntries = 0;
     let pos = 0;
     let docText = '';
+
+    const safeInflate = (compressed: Buffer): string => {
+      const inflated: Buffer = zlib.inflateRawSync(compressed, { maxOutputLength: MAX_XML_BYTES });
+      return inflated.toString('utf8');
+    };
 
     const cleanXml = (xml: string): string => {
       return xml
@@ -99,9 +107,10 @@ export class DocumentProcessorService {
         .trim();
     };
 
-    // 1. Scan local file headers (0x04034b50)
-    while (pos < buffer.length - 30) {
+    // 1. Scan local file headers (0x04034b50) with bounded entry and expansion limits
+    while (pos < buffer.length - 30 && scannedEntries < MAX_SCAN_ENTRIES) {
       if (buffer.readUInt32LE(pos) === 0x04034b50) {
+        scannedEntries++;
         const method = buffer.readUInt16LE(pos + 8);
         const compressedSize = buffer.readUInt32LE(pos + 18);
         const filenameLen = buffer.readUInt16LE(pos + 26);
@@ -112,20 +121,21 @@ export class DocumentProcessorService {
 
         if (filename === 'word/document.xml') {
           try {
-            if (compressedSize > 0 && dataEnd <= buffer.length) {
+            if (compressedSize > 0 && compressedSize <= MAX_XML_BYTES && dataEnd <= buffer.length) {
               const compressedData = buffer.subarray(dataStart, dataEnd);
               const xml = method === 8
-                ? zlib.inflateRawSync(compressedData).toString('utf8')
+                ? safeInflate(compressedData)
                 : compressedData.toString('utf8');
               docText = cleanXml(xml);
               if (docText) break;
-            } else {
-              // Streaming descriptor: search forward for next zip entry
+            } else if (compressedSize === 0) {
               const nextPk = buffer.indexOf(Buffer.from([0x50, 0x4b]), dataStart);
               const chunk = nextPk > dataStart ? buffer.subarray(dataStart, nextPk) : buffer.subarray(dataStart);
-              const xml = zlib.inflateRawSync(chunk).toString('utf8');
-              docText = cleanXml(xml);
-              if (docText) break;
+              if (chunk.length <= MAX_XML_BYTES) {
+                const xml = safeInflate(chunk);
+                docText = cleanXml(xml);
+                if (docText) break;
+              }
             }
           } catch { /* proceed to scan */ }
         }
@@ -138,8 +148,10 @@ export class DocumentProcessorService {
     // 2. If not found via local headers, scan central directory headers (0x02014b50)
     if (!docText) {
       let cdPos = 0;
-      while (cdPos < buffer.length - 46) {
+      let cdEntries = 0;
+      while (cdPos < buffer.length - 46 && cdEntries < MAX_SCAN_ENTRIES) {
         if (buffer.readUInt32LE(cdPos) === 0x02014b50) {
+          cdEntries++;
           const method = buffer.readUInt16LE(cdPos + 10);
           const compressedSize = buffer.readUInt32LE(cdPos + 20);
           const filenameLen = buffer.readUInt16LE(cdPos + 28);
@@ -154,10 +166,10 @@ export class DocumentProcessorService {
               const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
               const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
               const dataEnd = dataStart + compressedSize;
-              if (dataEnd <= buffer.length) {
+              if (compressedSize <= MAX_XML_BYTES && dataEnd <= buffer.length) {
                 const compressedData = buffer.subarray(dataStart, dataEnd);
                 const xml = method === 8
-                  ? zlib.inflateRawSync(compressedData).toString('utf8')
+                  ? safeInflate(compressedData)
                   : compressedData.toString('utf8');
                 docText = cleanXml(xml);
                 if (docText) break;

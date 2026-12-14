@@ -500,6 +500,12 @@ export class RegistrarController {
         } catch (err: any) {
           if (err.message && err.message.includes('already exists')) {
             const existingUser = await prisma.user.findUnique({ where: { email: targetEmail } });
+            if (existingUser && existingUser.role !== Role.ALUMNI) {
+              return res.status(409).json({
+                success: false,
+                message: 'Email address belongs to a non-alumni staff account and cannot be overwritten.',
+              });
+            }
             if (existingUser) {
               const hashedPassword = await bcrypt.hash(tempPassword, 10);
               await prisma.user.update({
@@ -575,21 +581,25 @@ export class RegistrarController {
       if (!records || !Array.isArray(records)) {
         return sendError(res, 'Invalid payload – records array required', null, 400);
       }
+      if (records.length > 5000) {
+        return sendError(res, 'Batch import exceeds maximum limit of 5000 records per request.', null, 400);
+      }
 
+      const { escapeCsvCell } = require('../../../core/utils/security.utils');
       let importedCount = 0;
       let duplicateCount = 0;
 
       for (const record of records) {
         if (!record.studentId || !record.fullName) continue;
 
-        const cleanStudentId = String(record.studentId).trim();
+        const cleanStudentId = escapeCsvCell(String(record.studentId).trim());
         const existing = await prisma.registrarStudent.findUnique({
           where: { studentId: cleanStudentId }
         });
         if (existing) { duplicateCount++; continue; }
 
-        const deptStr = String(record.department || 'Computer Science and Engineering').trim();
-        const deptCode = record.departmentCode || deptStr.substring(0, 3).toUpperCase();
+        const deptStr = escapeCsvCell(String(record.department || 'Computer Science and Engineering').trim());
+        const deptCode = escapeCsvCell(record.departmentCode || deptStr.substring(0, 3).toUpperCase());
 
         let parsedDob: Date | null = null;
         if (record.dateOfBirth) {
@@ -600,16 +610,16 @@ export class RegistrarController {
         await prisma.registrarStudent.create({
           data: {
             studentId: cleanStudentId,
-            fullName: String(record.fullName).trim(),
+            fullName: escapeCsvCell(String(record.fullName).trim()),
             department: deptStr,
             departmentCode: deptCode,
             cgpa: parseFloat(record.cgpa) || 3.0,
             graduationYear: parseInt(String(record.graduationYear), 10) || new Date().getFullYear(),
             email: record.email ? String(record.email).trim() : null,
             phone: record.phone ? String(record.phone).trim() : null,
-            nationality: record.nationality ? String(record.nationality).trim() : null,
+            nationality: record.nationality ? escapeCsvCell(String(record.nationality).trim()) : null,
             dateOfBirth: parsedDob,
-            source: fileName ? `IMPORT: ${fileName}` : 'CSV_IMPORT'
+            source: fileName ? `IMPORT: ${escapeCsvCell(String(fileName).slice(0, 120))}` : 'CSV_IMPORT'
           }
         });
 
@@ -772,14 +782,18 @@ export class RegistrarController {
           });
 
           if (profile) {
+            const { generateSecureRandomPassword } = require('../../../core/utils/security.utils');
             let userId = profile.userId;
             const targetEmail = profile.email || `${profile.studentId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}@alumni.com`;
-            const passwordHash = profile.pendingPasswordHash || await require('bcryptjs').hash('Password123!', 10);
+            const passwordHash = profile.pendingPasswordHash || await require('bcryptjs').hash(generateSecureRandomPassword(14), 10);
 
             if (!userId) {
-              // Check if user with this email already exists
+              // Check if user with this email already exists and ensure only ALUMNI users are linked
               const existingUser = await prisma.user.findUnique({ where: { email: targetEmail.toLowerCase() } });
               if (existingUser) {
+                if (existingUser.role !== Role.ALUMNI) {
+                  throw new Error('Account email belongs to a non-alumni staff role.');
+                }
                 userId = existingUser.id;
                 await prisma.user.update({
                   where: { id: userId },
@@ -937,13 +951,17 @@ export class RegistrarController {
               });
 
               if (profile) {
+                const { generateSecureRandomPassword } = require('../../../core/utils/security.utils');
                 let userId = profile.userId;
                 const targetEmail = profile.email || `${profile.studentId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}@alumni.com`;
-                const passwordHash = profile.pendingPasswordHash || await require('bcryptjs').hash('Password123!', 10);
+                const passwordHash = profile.pendingPasswordHash || await require('bcryptjs').hash(generateSecureRandomPassword(14), 10);
 
                 if (!userId) {
                   const existingUser = await prisma.user.findUnique({ where: { email: targetEmail.toLowerCase() } });
                   if (existingUser) {
+                    if (existingUser.role !== Role.ALUMNI) {
+                      continue;
+                    }
                     userId = existingUser.id;
                     await prisma.user.update({
                       where: { id: userId },
@@ -999,13 +1017,17 @@ export class RegistrarController {
             const profile = await prisma.alumniProfile.findUnique({ where: { id } });
             if (profile) {
               if (status === 'APPROVED') {
+                const { generateSecureRandomPassword } = require('../../../core/utils/security.utils');
                 let userId = profile.userId;
                 const targetEmail = profile.email || `${profile.studentId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}@alumni.com`;
-                const passwordHash = profile.pendingPasswordHash || await require('bcryptjs').hash('Password123!', 10);
+                const passwordHash = profile.pendingPasswordHash || await require('bcryptjs').hash(generateSecureRandomPassword(14), 10);
 
                 if (!userId) {
                   const existingUser = await prisma.user.findUnique({ where: { email: targetEmail.toLowerCase() } });
                   if (existingUser) {
+                    if (existingUser.role !== Role.ALUMNI) {
+                      continue;
+                    }
                     userId = existingUser.id;
                     await prisma.user.update({ where: { id: userId }, data: { isActive: true, password: passwordHash } });
                   } else {

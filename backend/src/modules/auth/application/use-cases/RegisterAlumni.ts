@@ -74,16 +74,16 @@ export class RegisterAlumni {
       throw new Error('An active alumni account already exists for this Student ID.');
     }
 
-    // Normalize and clean name strings for flexible matching (case-insensitive, space-normalized)
-    const cleanWord = (s: string) => (s || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    // Normalize and tokenize official SIS full name vs submitted first and last names
+    const normalizeTokens = (s: string) =>
+      (s || '').trim().toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter((t) => t.length >= 2);
 
-    const reqFirstClean = cleanWord(req.firstName);
-    const reqLastClean = cleanWord(req.lastName);
-    const profileNameClean = cleanWord(profile.fullName);
+    const profileTokens = normalizeTokens(profile.fullName);
+    const reqFirst = (req.firstName || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    const reqLast = (req.lastName || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
-    // Flexible Token Matching: verify both first and last name tokens exist inside official SIS full name
-    const matchesFirstName = profileNameClean.includes(reqFirstClean);
-    const matchesLastName = profileNameClean.includes(reqLastClean);
+    const matchesFirstName = reqFirst.length >= 2 && profileTokens.includes(reqFirst);
+    const matchesLastName = reqLast.length >= 2 && profileTokens.includes(reqLast);
 
     if (!matchesFirstName || !matchesLastName) {
       return { 
@@ -101,14 +101,15 @@ export class RegisterAlumni {
       } as any;
     }
 
-    // If the student has no email on record, but provided one, we use it as target
+    // Preserve verified SIS email if already set; never silently overwrite existing profile email from public registration
     const targetEmail = profile.email || req.email;
 
     let verificationCode: string | null = null;
     let expiresAt: Date | null = null;
 
     if (!req.hasNoAstuEmail && targetEmail) {
-      verificationCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const { generateSecureOTPCode } = require('../../../../core/utils/totp.utils');
+      verificationCode = generateSecureOTPCode();
       expiresAt = new Date(Date.now() + 15 * 60 * 1000);
     }
 

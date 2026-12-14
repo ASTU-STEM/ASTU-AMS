@@ -19,10 +19,11 @@ export default function Verify2FAPage() {
   const navigate = useNavigate();
   const location = useLocation();
   
-  // Pending login credentials passed via location state
+  // Pending login challenge passed via location state
   const pendingAuth = (location.state as any) || {};
   const email = pendingAuth.email || 'your account email';
   const emailOrStudentId = pendingAuth.emailOrStudentId || '';
+  const twoFactorToken = pendingAuth.twoFactorToken || '';
   const password = pendingAuth.password || '';
   const rememberMe = pendingAuth.rememberMe || false;
 
@@ -33,13 +34,13 @@ export default function Verify2FAPage() {
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
 
-  // If user navigated directly without pending credentials, redirect back to login
+  // If user navigated directly without pending 2FA challenge, redirect back to login
   useEffect(() => {
-    if (!emailOrStudentId || !password) {
+    if (!emailOrStudentId || (!twoFactorToken && !password)) {
       toast('Please sign in with your credentials first.', { icon: 'ℹ️' });
       navigate('/login');
     }
-  }, [emailOrStudentId, password, navigate]);
+  }, [emailOrStudentId, twoFactorToken, password, navigate]);
 
   // Resend countdown timer
   useEffect(() => {
@@ -79,7 +80,7 @@ export default function Verify2FAPage() {
     try {
       const response = await authService.login({
         emailOrStudentId,
-        password,
+        ...(twoFactorToken ? { twoFactorToken } : { password }),
         rememberMe,
         twoFactorCode: code.trim(),
       } as any);

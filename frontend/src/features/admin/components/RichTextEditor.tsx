@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { sanitizeRichHtml, toSafeHref, toSafeAssetSrc } from '../../../utils/security';
 import {
   Bold,
   Italic,
@@ -105,9 +106,10 @@ export default function RichTextEditor({
         return;
       }
       if (command === 'insertImage') {
-        const url = window.prompt('Image URL:');
-        if (url) {
-          document.execCommand('insertImage', false, url);
+        const url = window.prompt('Image URL (https:// or /):');
+        const safeImg = toSafeAssetSrc(url);
+        if (safeImg) {
+          document.execCommand('insertImage', false, safeImg);
         }
         return;
       }
@@ -117,7 +119,7 @@ export default function RichTextEditor({
         // ignore unsupported commands
       }
       if (editorRef.current) {
-        onChange(editorRef.current.innerHTML);
+        onChange(sanitizeRichHtml(editorRef.current.innerHTML));
       }
       checkActiveStates();
     },
@@ -126,12 +128,13 @@ export default function RichTextEditor({
 
   const handleInput = useCallback(() => {
     if (editorRef.current) {
-      onChange(editorRef.current.innerHTML);
+      onChange(sanitizeRichHtml(editorRef.current.innerHTML));
     }
   }, [onChange]);
 
   const insertLink = useCallback(() => {
-    if (!linkUrl) {
+    const safeUrl = toSafeHref(linkUrl, { allowMailto: true });
+    if (!safeUrl) {
       setShowLinkPrompt(false);
       return;
     }
@@ -139,12 +142,12 @@ export default function RichTextEditor({
       editorRef.current.focus();
     }
     try {
-      document.execCommand('createLink', false, linkUrl);
+      document.execCommand('createLink', false, safeUrl);
     } catch (error) {
       // ignore
     }
     if (editorRef.current) {
-      onChange(editorRef.current.innerHTML);
+      onChange(sanitizeRichHtml(editorRef.current.innerHTML));
     }
     setLinkUrl('');
     setShowLinkPrompt(false);
@@ -324,7 +327,7 @@ export default function RichTextEditor({
         data-placeholder={placeholder}
         className="cms-rich-editor px-4 py-3 text-sm text-slate-800 outline-none"
         style={{ minHeight }}
-        dangerouslySetInnerHTML={{ __html: value }}
+        dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value) }}
       />
 
       <style>{`

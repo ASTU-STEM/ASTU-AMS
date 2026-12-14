@@ -1,8 +1,6 @@
-import { PrismaClient } from '@prisma/client';
 import { EmailService } from '../../../../core/services/EmailService';
-import { AuthError } from '../../domain/errors/AuthErrors';
+import { generateSecureOTPCode } from '../../../../core/utils/totp.utils';
 import crypto from 'crypto';
-
 import prisma from '../../../../core/config/db';
 
 export interface ForgotPasswordRequest {
@@ -10,31 +8,36 @@ export interface ForgotPasswordRequest {
   method: 'email' | 'phone';
 }
 
+const GENERIC_RECOVERY_MESSAGE =
+  'If an account matching those details exists, password recovery instructions have been dispatched.';
+
 export class ForgotPassword {
   constructor(private emailService: EmailService) {}
 
   async execute(req: ForgotPasswordRequest) {
+    const identifier = String(req.emailOrPhone || '').trim();
+    if (!identifier) {
+      return { success: true, message: GENERIC_RECOVERY_MESSAGE };
+    }
+
     if (req.method === 'email') {
-      // Look up the user by email
       const user = await prisma.user.findUnique({
-        where: { email: req.emailOrPhone.toLowerCase() },
+        where: { email: identifier.toLowerCase() },
       });
 
       if (!user) {
-        throw new AuthError('Email not found in database', 404);
+        // Prevent account enumeration
+        return { success: true, message: GENERIC_RECOVERY_MESSAGE };
       }
 
-      // Generate a 6-digit OTP-style reset code
-      const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const resetCode = generateSecureOTPCode();
       const resetToken = crypto.randomBytes(32).toString('hex');
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
-      // Store the reset code in the alumni profile if alumni (for OTP UI support)
       const alumniProfile = await prisma.alumniProfile.findFirst({
         where: { userId: user.id },
       });
 
-      // ALWAYS store the tokens in AnalyticsCache so token-based reset (the link) works for EVERYONE
       await prisma.analyticsCache.upsert({
         where: { key: `password_reset_${user.id}` },
         update: {
@@ -59,7 +62,6 @@ export class ForgotPassword {
         });
       }
 
-      // Send the reset email
       const resetUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/reset-password?token=${resetToken}`;
       try {
         await this.emailService.sendMail({
@@ -74,28 +76,24 @@ export class ForgotPassword {
             <p>If you did not request this, please ignore this email.</p>`,
         });
       } catch (error) {
-        console.error('Failed to send password reset email:', error);
-        // Log the code to console for development
-        console.log(`[DEV] Password reset code for ${user.email}: ${resetCode}`);
-        console.log(`[DEV] Password reset link: ${resetUrl}`);
+        console.error('Failed to send password reset email:', (error as any)?.message || error);
       }
 
       return {
         success: true,
-        message: 'A password recovery code has been sent to your email.',
+        message: GENERIC_RECOVERY_MESSAGE,
       };
     } else {
-      // Phone recovery - look up alumni by phone
       const alumniProfile = await prisma.alumniProfile.findFirst({
-        where: { phone: req.emailOrPhone },
+        where: { phone: identifier },
         include: { user: true },
       });
 
       if (!alumniProfile || !alumniProfile.user) {
-        throw new AuthError('Phone number not found in database', 404);
+        return { success: true, message: GENERIC_RECOVERY_MESSAGE };
       }
 
-      const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const resetCode = generateSecureOTPCode();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
       await prisma.alumniProfile.update({
@@ -107,12 +105,9 @@ export class ForgotPassword {
         },
       });
 
-      // In production, you'd send an SMS here
-      console.log(`[DEV] Password reset code for phone ${req.emailOrPhone}: ${resetCode}`);
-
       return {
         success: true,
-        message: 'A password recovery code has been sent to your phone.',
+        message: GENERIC_RECOVERY_MESSAGE,
       };
     }
   }

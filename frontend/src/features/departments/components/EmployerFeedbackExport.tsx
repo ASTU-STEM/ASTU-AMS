@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FileText, Table, Download, X, CheckCircle, Loader2, FileSpreadsheet, Code2, Building2, ShieldCheck } from 'lucide-react';
 import { EmployerExportOption } from '../types/employerFeedback.types';
 import toast from 'react-hot-toast';
+import { escapeHtml } from '../../../utils/security';
 
 interface EmployerFeedbackExportProps {
   onExport: (option: EmployerExportOption) => void;
@@ -81,7 +82,7 @@ export const EmployerFeedbackExport: React.FC<EmployerFeedbackExportProps> = ({
           <!DOCTYPE html>
           <html>
             <head>
-              <title>ASTU Employer Feedback Report - ${departmentName}</title>
+              <title>ASTU Employer Feedback Report - ${escapeHtml(departmentName)}</title>
               <style>
                 body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 30px; color: #1e293b; background: #fff; }
                 .header { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #003366; padding-bottom: 16px; margin-bottom: 24px; }
@@ -110,15 +111,15 @@ export const EmployerFeedbackExport: React.FC<EmployerFeedbackExportProps> = ({
                   <img src="${logoUrl}" alt="ASTU Logo" class="logo-img" onerror="this.style.display='none'" />
                   <div class="title-area">
                     <h1>Adama Science and Technology University</h1>
-                    <h2>Department of ${departmentName} - Employer Feedback Report</h2>
+                    <h2>Department of ${escapeHtml(departmentName)} - Employer Feedback Report</h2>
                   </div>
                 </div>
                 <div class="badge">ABET Accredited</div>
               </div>
 
               <div class="meta-grid">
-                <div class="meta-item"><strong>Department:</strong> ${departmentName}</div>
-                <div class="meta-item"><strong>Date Generated:</strong> ${new Date().toLocaleDateString('en-US', { dateStyle: 'full' })}</div>
+                <div class="meta-item"><strong>Department:</strong> ${escapeHtml(departmentName)}</div>
+                <div class="meta-item"><strong>Date Generated:</strong> ${escapeHtml(new Date().toLocaleDateString('en-US', { dateStyle: 'full' }))}</div>
                 <div class="meta-item"><strong>Total Evaluation Records:</strong> ${records.length} Submissions</div>
               </div>
 
@@ -126,8 +127,8 @@ export const EmployerFeedbackExport: React.FC<EmployerFeedbackExportProps> = ({
               <div class="kpi-grid">
                 ${kpis.slice(0, 4).map((k: any) => `
                   <div class="kpi-card">
-                    <div class="lbl">${k.label}</div>
-                    <div class="val">${k.value}</div>
+                    <div class="lbl">${escapeHtml(k.label)}</div>
+                    <div class="val">${escapeHtml(k.value)}</div>
                   </div>
                 `).join('')}
               </div>
@@ -144,8 +145,8 @@ export const EmployerFeedbackExport: React.FC<EmployerFeedbackExportProps> = ({
                 <tbody>
                   ${satMetrics.map((sm: any) => `
                     <tr>
-                      <td><strong>${sm.category}</strong></td>
-                      <td>${sm.score}/10</td>
+                      <td><strong>${escapeHtml(sm.category)}</strong></td>
+                      <td>${escapeHtml(sm.score)}/10</td>
                       <td>${sm.score >= 8 ? 'Exceeds Expectations' : sm.score >= 6 ? 'Meets Expectations' : 'Needs Enhancement'}</td>
                     </tr>
                   `).join('')}
@@ -167,12 +168,12 @@ export const EmployerFeedbackExport: React.FC<EmployerFeedbackExportProps> = ({
                 <tbody>
                   ${records.map((r: any) => `
                     <tr>
-                      <td><strong>${r.employer}</strong></td>
-                      <td>${r.industry}</td>
-                      <td>${r.rating}/10</td>
-                      <td>${r.satisfaction}/10</td>
-                      <td>${Array.isArray(r.recommendations) ? r.recommendations.join(', ') : r.recommendations}</td>
-                      <td>${r.lastActivity}</td>
+                      <td><strong>${escapeHtml(r.employer)}</strong></td>
+                      <td>${escapeHtml(r.industry)}</td>
+                      <td>${escapeHtml(r.rating)}/10</td>
+                      <td>${escapeHtml(r.satisfaction)}/10</td>
+                      <td>${escapeHtml(Array.isArray(r.recommendations) ? r.recommendations.join(', ') : r.recommendations)}</td>
+                      <td>${escapeHtml(r.lastActivity)}</td>
                     </tr>
                   `).join('')}
                 </tbody>

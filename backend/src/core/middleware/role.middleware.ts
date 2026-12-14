@@ -10,7 +10,7 @@ export const requireRoles = (allowedRoles: (Role | string)[]) => {
 
     const userRole = (req as any).user.role;
 
-    // Root Super Admin bypasses role checks for system operations
+    // Root Super Admin inherits role permissions across operational modules
     if (userRole === Role.SUPER_ADMIN || userRole === 'SUPER_ADMIN') {
       return next();
     }
@@ -23,6 +23,20 @@ export const requireRoles = (allowedRoles: (Role | string)[]) => {
   };
 };
 
+/**
+ * Enforces strict SUPER_ADMIN-only boundaries for governance, RBAC, secrets, backups, and technical security.
+ */
+export const requireSuperAdmin = (req: Request, res: Response, next: NextFunction) => {
+  if (!(req as any).user) {
+    return sendError(res, 'User identity not found', null, 401);
+  }
+  const userRole = (req as any).user.role;
+  if (userRole !== Role.SUPER_ADMIN && userRole !== 'SUPER_ADMIN') {
+    return sendError(res, 'Access denied: SUPER_ADMIN privileges required', null, 403);
+  }
+  next();
+};
+
 export const requirePermission = (permissionKey: string) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (!(req as any).user) {
@@ -31,7 +45,7 @@ export const requirePermission = (permissionKey: string) => {
 
     const userRole = (req as any).user.role;
 
-    // Root Super Admin bypasses role checks
+    // Root Super Admin bypasses permission matrix overrides
     if (userRole === Role.SUPER_ADMIN || userRole === 'SUPER_ADMIN') {
       return next();
     }
@@ -53,10 +67,11 @@ export const requirePermission = (permissionKey: string) => {
           );
         }
       }
+      return next();
     } catch (err) {
-      console.warn('[PermissionMiddleware] Error checking permission in DB:', err);
+      console.error('[PermissionMiddleware] Authorization policy lookup failed:', err);
+      // Fail closed if policy check cannot be verified
+      return sendError(res, 'Authorization policy check unavailable', null, 503);
     }
-
-    next();
   };
 };

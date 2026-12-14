@@ -109,9 +109,9 @@ export class PrismaAlumniProfileRepository implements IAlumniProfileRepository {
     // Map frontend field names → Prisma schema field names
     const dataToUpdate: any = {};
 
-    // Allowed scalar fields on AlumniProfile
+    // Allowed scalar fields on AlumniProfile (excludes privileged email/identity fields)
     const ALLOWED_SCALARS = new Set([
-      'fullName', 'email', 'phone', 'profilePicture', 'bio', 'nationality',
+      'fullName', 'phone', 'profilePicture', 'bio', 'nationality',
       'maritalStatus', 'volunteerWork', 'address', 'languages', 'skills',
       'resumeUrl', 'linkedIn', 'gitHub', 'portfolio', 'telegram',
       'twitterUrl', 'employmentStatus', 'salary', 'gender', 'dateOfBirth',
@@ -249,14 +249,6 @@ export class PrismaAlumniProfileRepository implements IAlumniProfileRepository {
     if (targetTwitter !== undefined) dataToUpdate.twitterUrl = targetTwitter;
 
     if (updateData.resumeUrl !== undefined) dataToUpdate.resumeUrl = updateData.resumeUrl;
-
-    // Also update primary User account email if changed
-    if (updateData.email) {
-      await prisma.user.update({
-        where: { id: userId },
-        data: { email: updateData.email }
-      }).catch((err: any) => console.error('Note: User email update failed or email unchanged', err?.message));
-    }
 
     // Handle nested relation writes
     if (certifications && Array.isArray(certifications)) {

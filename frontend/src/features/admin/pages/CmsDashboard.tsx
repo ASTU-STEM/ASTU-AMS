@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { escapeHtml } from '../../../utils/security';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -564,8 +565,8 @@ export default function CmsDashboard() {
               </div>
             </div>
             <div class="meta">
-              <div><strong>Report Date:</strong> ${timestamp}</div>
-              <div><strong>Officer:</strong> ${officerName}</div>
+              <div><strong>Report Date:</strong> ${escapeHtml(timestamp)}</div>
+              <div><strong>Officer:</strong> ${escapeHtml(officerName)}</div>
               <div class="badge">✓ ETA & HERQA Audit Verified</div>
             </div>
           </div>
@@ -603,11 +604,11 @@ export default function CmsDashboard() {
             <tbody>
               ${items.slice(0, 8).map(i => `
                 <tr>
-                  <td><strong>${i.title}</strong></td>
-                  <td>${i.type}</td>
-                  <td>${i.author || 'Alumni Office'}</td>
-                  <td><span style="font-weight: 700; color: ${i.status === 'Published' ? '#15803d' : '#b45309'}">${i.status}</span></td>
-                  <td>${i.publishedAt || i.updatedAt || '-'}</td>
+                  <td><strong>${escapeHtml(i.title)}</strong></td>
+                  <td>${escapeHtml(i.type)}</td>
+                  <td>${escapeHtml(i.author || 'Alumni Office')}</td>
+                  <td><span style="font-weight: 700; color: ${i.status === 'Published' ? '#15803d' : '#b45309'}">${escapeHtml(i.status)}</span></td>
+                  <td>${escapeHtml(i.publishedAt || i.updatedAt || '-')}</td>
                 </tr>
               `).join('')}
             </tbody>

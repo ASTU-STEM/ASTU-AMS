@@ -122,17 +122,8 @@ export default function TelebirrDonationModal({
       if (onSuccess) onSuccess();
       toast.success(`Thank you, ${donorName}! Your donation of ${numericAmount} ETB was processed via Chapa.`);
     } catch (err: any) {
-      console.warn("Chapa donation processing fallback:", err);
-      // Seamless demo fallback execution
-      try {
-        await alumniService.makeDonation(campaignId, numericAmount, txRef);
-      } catch (e) {
-        console.warn("Local donation update notice", e);
-      }
-
-      setStep("success");
-      if (onSuccess) onSuccess();
-      toast.success(`Thank you, ${donorName}! Your donation of ${numericAmount} ETB was processed via Chapa.`);
+      setStep("form");
+      toast.error(err?.response?.data?.message || err?.message || 'Chapa donation payment verification failed.');
     } finally {
       setIsProcessing(false);
     }

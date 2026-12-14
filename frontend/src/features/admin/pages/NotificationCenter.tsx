@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { escapeHtml } from '../../../utils/security';
 import {
   AlertCircle,
   AlertTriangle,
@@ -408,7 +409,7 @@ export default function NotificationCenter() {
   // Dynamic Metadata from DB
   const [dbDepartments, setDbDepartments] = useState<string[]>([]);
   const [dbUsers, setDbUsers] = useState<{ id: string; name: string; email: string; role: string }[]>([]);
-  
+
   const currentYear = new Date().getFullYear();
   const dbBatches = useMemo(() => Array.from({ length: 10 }, (_, i) => String(currentYear - i)), [currentYear]);
 
@@ -932,23 +933,23 @@ export default function NotificationCenter() {
     </thead>
     <tbody>
       ${filteredRows
-        .map(
-          (r) => `
+          .map(
+            (r) => `
         <tr>
-          ${exportColumns.id ? `<td>${r.id}</td>` : ''}
-          ${exportColumns.dateSent ? `<td>${new Date(r.dateSent).toLocaleDateString()}</td>` : ''}
-          ${exportColumns.channel ? `<td><span class="tag tag-both">${r.type}</span></td>` : ''}
-          ${exportColumns.priority ? `<td><span class="tag ${r.priority === 'Urgent' ? 'tag-urgent' : 'tag-normal'}">${r.priority || 'Normal'}</span></td>` : ''}
-          ${exportColumns.category ? `<td>${r.category || 'General'}</td>` : ''}
-          ${exportColumns.subject ? `<td><strong>${r.subject}</strong></td>` : ''}
-          ${exportColumns.targetGroup ? `<td>${r.targetGroup}</td>` : ''}
+          ${exportColumns.id ? `<td>${escapeHtml(r.id)}</td>` : ''}
+          ${exportColumns.dateSent ? `<td>${escapeHtml(new Date(r.dateSent).toLocaleDateString())}</td>` : ''}
+          ${exportColumns.channel ? `<td><span class="tag tag-both">${escapeHtml(r.type)}</span></td>` : ''}
+          ${exportColumns.priority ? `<td><span class="tag ${r.priority === 'Urgent' ? 'tag-urgent' : 'tag-normal'}">${escapeHtml(r.priority || 'Normal')}</span></td>` : ''}
+          ${exportColumns.category ? `<td>${escapeHtml(r.category || 'General')}</td>` : ''}
+          ${exportColumns.subject ? `<td><strong>${escapeHtml(r.subject)}</strong></td>` : ''}
+          ${exportColumns.targetGroup ? `<td>${escapeHtml(r.targetGroup)}</td>` : ''}
           ${exportColumns.recipients ? `<td>${(r.recipients || 0).toLocaleString()}</td>` : ''}
-          ${exportColumns.openRate ? `<td style="font-weight:700; color:#0d9488;">${r.openRate}</td>` : ''}
-          ${exportColumns.status ? `<td>${r.status}</td>` : ''}
+          ${exportColumns.openRate ? `<td style="font-weight:700; color:#0d9488;">${escapeHtml(r.openRate)}</td>` : ''}
+          ${exportColumns.status ? `<td>${escapeHtml(r.status)}</td>` : ''}
         </tr>
       `
-        )
-        .join('')}
+          )
+          .join('')}
     </tbody>
   </table>
 
@@ -1039,23 +1040,23 @@ export default function NotificationCenter() {
     </thead>
     <tbody>
       ${filteredRows
-        .map(
-          (r) => `
+          .map(
+            (r) => `
         <tr>
-          ${exportColumns.id ? `<td>${r.id}</td>` : ''}
-          ${exportColumns.dateSent ? `<td>${new Date(r.dateSent).toLocaleString()}</td>` : ''}
-          ${exportColumns.channel ? `<td><span class="badge badge-both">${r.type}</span></td>` : ''}
-          ${exportColumns.priority ? `<td>${r.priority || 'Normal'}</td>` : ''}
-          ${exportColumns.category ? `<td>${r.category || 'General'}</td>` : ''}
-          ${exportColumns.subject ? `<td><strong>${r.subject}</strong></td>` : ''}
-          ${exportColumns.targetGroup ? `<td>${r.targetGroup}</td>` : ''}
+          ${exportColumns.id ? `<td>${escapeHtml(r.id)}</td>` : ''}
+          ${exportColumns.dateSent ? `<td>${escapeHtml(new Date(r.dateSent).toLocaleString())}</td>` : ''}
+          ${exportColumns.channel ? `<td><span class="badge badge-both">${escapeHtml(r.type)}</span></td>` : ''}
+          ${exportColumns.priority ? `<td>${escapeHtml(r.priority || 'Normal')}</td>` : ''}
+          ${exportColumns.category ? `<td>${escapeHtml(r.category || 'General')}</td>` : ''}
+          ${exportColumns.subject ? `<td><strong>${escapeHtml(r.subject)}</strong></td>` : ''}
+          ${exportColumns.targetGroup ? `<td>${escapeHtml(r.targetGroup)}</td>` : ''}
           ${exportColumns.recipients ? `<td>${(r.recipients || 0).toLocaleString()}</td>` : ''}
-          ${exportColumns.openRate ? `<td>${r.openRate}</td>` : ''}
-          ${exportColumns.status ? `<td>${r.status}</td>` : ''}
+          ${exportColumns.openRate ? `<td>${escapeHtml(r.openRate)}</td>` : ''}
+          ${exportColumns.status ? `<td>${escapeHtml(r.status)}</td>` : ''}
         </tr>
       `
-        )
-        .join('')}
+          )
+          .join('')}
     </tbody>
   </table>
 </body>
@@ -1880,18 +1881,16 @@ export default function NotificationCenter() {
                   <button
                     type="button"
                     onClick={() => setViewMode('editor')}
-                    className={`rounded-md px-2.5 py-1 font-semibold transition-all ${
-                      viewMode === 'editor' ? 'bg-white text-[#003580] shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition-all ${viewMode === 'editor' ? 'bg-white text-[#003580] shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                      }`}
                   >
                     Editor
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('live-preview')}
-                    className={`rounded-md px-2.5 py-1 font-semibold transition-all ${
-                      viewMode === 'live-preview' ? 'bg-white text-[#003580] shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition-all ${viewMode === 'live-preview' ? 'bg-white text-[#003580] shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                      }`}
                   >
                     Live Preview
                   </button>
@@ -2097,9 +2096,8 @@ export default function NotificationCenter() {
                                 setSelectedUserIds([...selectedUserIds, u.id]);
                               }
                             }}
-                            className={`flex cursor-pointer items-center justify-between rounded px-2.5 py-1 text-xs transition-colors ${
-                              isSelected ? 'bg-[#003580] text-white font-semibold' : 'hover:bg-slate-200 text-slate-700'
-                            }`}
+                            className={`flex cursor-pointer items-center justify-between rounded px-2.5 py-1 text-xs transition-colors ${isSelected ? 'bg-[#003580] text-white font-semibold' : 'hover:bg-slate-200 text-slate-700'
+                              }`}
                           >
                             <span>{u.name} ({u.email})</span>
                             <span className="text-[10px] uppercase opacity-75">{u.role}</span>
@@ -2472,11 +2470,10 @@ export default function NotificationCenter() {
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                  selectedCategory === cat
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${selectedCategory === cat
                     ? 'bg-[#003580] text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+                  }`}
               >
                 {cat}
               </button>
@@ -2555,9 +2552,8 @@ export default function NotificationCenter() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveToolTab(tab.id as any)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-all ${
-                    activeToolTab === tab.id ? 'bg-[#003580] text-white shadow-sm font-bold' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-all ${activeToolTab === tab.id ? 'bg-[#003580] text-white shadow-sm font-bold' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
                 >
                   <TabIcon className="h-3.5 w-3.5" />
                   {tab.label}
@@ -2983,11 +2979,10 @@ export default function NotificationCenter() {
                     key={fmt.id}
                     type="button"
                     onClick={() => setExportFormat(fmt.id as any)}
-                    className={`flex flex-col items-start justify-between rounded-xl border p-3 text-left transition-all ${
-                      active
+                    className={`flex flex-col items-start justify-between rounded-xl border p-3 text-left transition-all ${active
                         ? 'border-[#003580] bg-blue-50/80 ring-2 ring-[#003580]/20 shadow-sm'
                         : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between w-full">
                       <div className={`p-1.5 rounded-lg ${active ? 'bg-[#003580] text-white' : 'bg-slate-100 text-slate-600'}`}>
@@ -3302,11 +3297,10 @@ export default function NotificationCenter() {
                 return (
                   <label
                     key={col.key}
-                    className={`flex items-center gap-2 rounded-lg border p-2 text-xs font-medium cursor-pointer transition-all ${
-                      checked
+                    className={`flex items-center gap-2 rounded-lg border p-2 text-xs font-medium cursor-pointer transition-all ${checked
                         ? 'border-blue-200 bg-blue-50/50 text-[#003580] font-bold'
                         : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:bg-slate-100'
-                    }`}
+                      }`}
                   >
                     <input
                       type="checkbox"
@@ -3426,9 +3420,8 @@ export default function NotificationCenter() {
                               <td className="p-2 whitespace-nowrap text-slate-400">{new Date(r.dateSent).toLocaleDateString()}</td>
                               <td className="p-2 font-semibold text-blue-300">{r.type}</td>
                               <td className="p-2">
-                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                                  r.priority === 'Urgent' ? 'bg-rose-900/60 text-rose-300' : 'bg-slate-800 text-slate-300'
-                                }`}>
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${r.priority === 'Urgent' ? 'bg-rose-900/60 text-rose-300' : 'bg-slate-800 text-slate-300'
+                                  }`}>
                                   {r.priority || 'Normal'}
                                 </span>
                               </td>

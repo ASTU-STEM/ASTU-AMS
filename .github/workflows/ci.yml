@@ -13,9 +13,30 @@ on:
 
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  security-scan:
+    name: Secret & Hygiene Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for tracked secret files or private keys
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\.local|\.production|\.development)?$|PRIVATE KEY|\.pem$'; then
+            echo "ERROR: Tracked environment or private key file found in git index!"
+            exit 1
+          fi
+          if git grep -nE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|hddh dzbs kalr uebf|ASTU2FASECRET367' -- ':!docs/**' ':!*.md'; then
+            echo "ERROR: Hardcoded secret material detected in source!"
+            exit 1
+          fi
+
   frontend:
-    name: Frontend CI
+    name: Frontend CI & Security
     runs-on: ubuntu-latest
 
     defaults:
@@ -33,8 +54,17 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Check package-lock presence
+        run: test -f package-lock.json
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Dependency vulnerability check (critical)
+        run: npm audit --audit-level=critical
+
+      - name: Typecheck
+        run: npx tsc --noEmit
 
       - name: Lint
         run: npm run lint
@@ -42,9 +72,8 @@ jobs:
       - name: Build
         run: npm run build
 
-
   backend:
-    name: Backend CI
+    name: Backend CI & Security
     runs-on: ubuntu-latest
 
     defaults:
@@ -62,14 +91,24 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
+      - name: Check package-lock presence
+        run: test -f package-lock.json
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Dependency vulnerability check (critical)
+        run: npm audit --audit-level=critical
 
       - name: Generate Prisma Client
         run: npx prisma generate
 
-      - name: Build
+      - name: Typecheck & Build
         run: npm run build
 
-      - name: Run tests
-        run: npm test -- src/modules
+      - name: Run module & security regression tests
+        env:
+          NODE_ENV: test
+          JWT_ACCESS_SECRET: ci_ephemeral_access_secret_at_least_32_chars_long
+          JWT_REFRESH_SECRET: ci_ephemeral_refresh_secret_at_least_32_chars_long
+        run: npm test -- src/modules tests/security

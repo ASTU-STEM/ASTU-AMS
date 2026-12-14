@@ -1,6 +1,37 @@
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { Server as HttpServer } from 'http';
 import { Logger } from '../../core/utils/logger.utils';
+import { verifyAccessToken } from '../../core/utils/jwt.utils';
+import {
+  isTokenJtiRevoked,
+  getUserRevokedBefore,
+} from '../../core/utils/security.utils';
+
+function buildAllowedSocketOrigins(): Set<string> {
+  const isProd = process.env.NODE_ENV === 'production';
+  return new Set([
+    ...(process.env.FRONTEND_URL || '')
+      .split(',')
+      .map((u) => u.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
+    ...(process.env.CORS_ORIGIN || '')
+      .split(',')
+      .map((u) => u.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
+    'https://astualumni.getastuye.com',
+    'https://astu-ams.vercel.app',
+    ...(isProd ? [] : ['http://localhost:5173', 'http://localhost:5174']),
+  ]);
+}
+
+export function isSocketOriginAllowed(origin?: string): boolean {
+  if (!origin) return true;
+  const normalized = origin.replace(/\/+$/, '');
+  const allowed = buildAllowedSocketOrigins();
+  if (allowed.has(normalized)) return true;
+  if (/^https:\/\/astu-ams(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(normalized)) return true;
+  return false;
+}
 
 export class SocketServer {
   private static io: SocketIOServer;
@@ -9,94 +40,165 @@ export class SocketServer {
   public static initialize(httpServer: HttpServer) {
     this.io = new SocketIOServer(httpServer, {
       cors: {
-        origin: '*',
-        methods: ['GET', 'POST']
+        origin: (origin, callback) => {
+          if (isSocketOriginAllowed(origin)) return callback(null, true);
+          return callback(new Error('Origin not allowed by WebSocket CORS policy'));
+        },
+        methods: ['GET', 'POST'],
+        credentials: true,
+      },
+    });
+
+    // Enforce JWT authentication during WebSocket handshake
+    this.io.use((socket, next) => {
+      try {
+        const authToken = socket.handshake.auth?.token;
+        const headerAuth = socket.handshake.headers?.authorization;
+        const raw =
+          typeof authToken === 'string' && authToken.trim()
+            ? authToken.replace(/^Bearer\s+/i, '').trim()
+            : typeof headerAuth === 'string' && headerAuth.startsWith('Bearer ')
+              ? headerAuth.slice(7).trim()
+              : '';
+
+        if (!raw) {
+          return next(new Error('Unauthorized: Authentication token required'));
+        }
+
+        const decoded = verifyAccessToken(raw);
+        if (isTokenJtiRevoked(decoded.jti)) {
+          return next(new Error('Unauthorized: Token revoked'));
+        }
+        const revokedBefore = getUserRevokedBefore(decoded.userId, decoded.email);
+        if (revokedBefore > 0 && (decoded.iat || 0) <= revokedBefore) {
+          return next(new Error('Unauthorized: Session revoked'));
+        }
+
+        socket.data.userId = decoded.userId;
+        socket.data.role = decoded.role;
+        socket.data.email = decoded.email;
+        return next();
+      } catch {
+        return next(new Error('Unauthorized: Invalid or expired token'));
       }
     });
 
     this.io.on('connection', (socket: Socket) => {
-      Logger.info(`Client connected: ${socket.id}`);
+      const authenticatedUserId: string = socket.data.userId;
+      Logger.info(`Client connected: ${socket.id} (user: ${authenticatedUserId})`);
 
-      // Expect client to send their ID when connecting
-      socket.on('register', (userId: string) => {
-        if (userId) {
-          this.connectedUsers.set(userId, socket.id);
-          socket.join(userId); // Join a room of their own ID
-          Logger.info(`User ${userId} registered on socket ${socket.id}`);
-          
-          // Send current online user list to caller and broadcast update
-          socket.emit('online-users', Array.from(this.connectedUsers.keys()));
-          socket.broadcast.emit('user-status-changed', { userId, online: true });
-        }
+      // Automatically bind socket to the authenticated user's own room
+      this.connectedUsers.set(authenticatedUserId, socket.id);
+      socket.join(authenticatedUserId);
+      socket.emit('online-users', Array.from(this.connectedUsers.keys()));
+      socket.broadcast.emit('user-status-changed', { userId: authenticatedUserId, online: true });
+
+      // Backward-compatible register handler ignores spoofed userIds and re-confirms only authenticated user
+      socket.on('register', () => {
+        this.connectedUsers.set(authenticatedUserId, socket.id);
+        socket.join(authenticatedUserId);
+        socket.emit('online-users', Array.from(this.connectedUsers.keys()));
+        socket.broadcast.emit('user-status-changed', { userId: authenticatedUserId, online: true });
       });
 
-      // WebRTC Real-Time Voice & Video Signaling Handlers
-      socket.on('call-user', (data: { targetUserId: string; callerId: string; callerName: string; offer: any; callType?: 'voice' | 'video' }) => {
-        Logger.info(`${data.callType || 'voice'} call initiated from ${data.callerName} (${data.callerId}) to ${data.targetUserId}`);
+      // WebRTC Real-Time Voice & Video Signaling Handlers (authenticated caller identity enforced)
+      socket.on('call-user', (data: { targetUserId: string; callerId?: string; callerName?: string; offer: any; callType?: 'voice' | 'video' }) => {
+        if (!data?.targetUserId) return;
+        Logger.info(`${data.callType || 'voice'} call initiated from ${authenticatedUserId} to ${data.targetUserId}`);
         this.io.to(data.targetUserId).emit('incoming-call', {
-          callerId: data.callerId,
-          callerName: data.callerName,
+          callerId: authenticatedUserId,
+          callerName: String(data.callerName || socket.data.email || 'ASTU User').slice(0, 80),
           offer: data.offer,
-          callType: data.callType || 'voice'
+          callType: data.callType || 'voice',
         });
       });
 
       socket.on('answer-call', (data: { targetUserId: string; answer: any }) => {
-        Logger.info(`Voice call answered by target ${data.targetUserId}`);
-        this.io.to(data.targetUserId).emit('call-answered', { answer: data.answer });
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('call-answered', { answer: data.answer, responderId: authenticatedUserId });
       });
 
       socket.on('ice-candidate', (data: { targetUserId: string; candidate: any }) => {
-        this.io.to(data.targetUserId).emit('ice-candidate', { candidate: data.candidate });
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('ice-candidate', { candidate: data.candidate, fromUserId: authenticatedUserId });
       });
 
       socket.on('end-call', (data: { targetUserId: string }) => {
-        this.io.to(data.targetUserId).emit('call-ended');
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('call-ended', { fromUserId: authenticatedUserId });
       });
 
       socket.on('reject-call', (data: { targetUserId: string }) => {
-        this.io.to(data.targetUserId).emit('call-rejected');
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('call-rejected', { fromUserId: authenticatedUserId });
       });
 
       // Google Meet Interactive Feature Events
-      socket.on('meeting-reaction', (data: { targetUserId: string; emoji: string; senderName: string }) => {
-        this.io.to(data.targetUserId).emit('meeting-reaction', { emoji: data.emoji, senderName: data.senderName });
+      socket.on('meeting-reaction', (data: { targetUserId: string; emoji: string; senderName?: string }) => {
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('meeting-reaction', {
+          emoji: String(data.emoji || '').slice(0, 16),
+          senderName: String(data.senderName || socket.data.email || 'Participant').slice(0, 80),
+          senderId: authenticatedUserId,
+        });
       });
 
-      socket.on('meeting-raise-hand', (data: { targetUserId: string; isHandRaised: boolean; senderName: string }) => {
-        this.io.to(data.targetUserId).emit('meeting-raise-hand', { isHandRaised: data.isHandRaised, senderName: data.senderName });
+      socket.on('meeting-raise-hand', (data: { targetUserId: string; isHandRaised: boolean; senderName?: string }) => {
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('meeting-raise-hand', {
+          isHandRaised: Boolean(data.isHandRaised),
+          senderName: String(data.senderName || socket.data.email || 'Participant').slice(0, 80),
+          senderId: authenticatedUserId,
+        });
       });
 
-      socket.on('meeting-incall-message', (data: { targetUserId: string; text: string; senderName: string; time: string }) => {
-        this.io.to(data.targetUserId).emit('meeting-incall-message', { text: data.text, senderName: data.senderName, time: data.time });
+      socket.on('meeting-incall-message', (data: { targetUserId: string; text: string; senderName?: string; time?: string }) => {
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('meeting-incall-message', {
+          text: String(data.text || '').slice(0, 2000),
+          senderName: String(data.senderName || socket.data.email || 'Participant').slice(0, 80),
+          senderId: authenticatedUserId,
+          time: String(data.time || new Date().toISOString()).slice(0, 40),
+        });
       });
 
-      socket.on('meeting-captions', (data: { targetUserId: string; text: string; senderName: string }) => {
-        this.io.to(data.targetUserId).emit('meeting-captions', { text: data.text, senderName: data.senderName });
+      socket.on('meeting-captions', (data: { targetUserId: string; text: string; senderName?: string }) => {
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('meeting-captions', {
+          text: String(data.text || '').slice(0, 1000),
+          senderName: String(data.senderName || socket.data.email || 'Participant').slice(0, 80),
+          senderId: authenticatedUserId,
+        });
       });
 
-      socket.on('meeting-recording-status', (data: { targetUserId: string; isRecording: boolean; senderName: string }) => {
-        this.io.to(data.targetUserId).emit('meeting-recording-status', { isRecording: data.isRecording, senderName: data.senderName });
+      socket.on('meeting-recording-status', (data: { targetUserId: string; isRecording: boolean; senderName?: string }) => {
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('meeting-recording-status', {
+          isRecording: Boolean(data.isRecording),
+          senderName: String(data.senderName || socket.data.email || 'Participant').slice(0, 80),
+          senderId: authenticatedUserId,
+        });
       });
 
-      socket.on('meeting-security-update', (data: { targetUserId: string; isMeetingLocked: boolean; senderName: string }) => {
-        this.io.to(data.targetUserId).emit('meeting-security-update', { isMeetingLocked: data.isMeetingLocked, senderName: data.senderName });
+      socket.on('meeting-security-update', (data: { targetUserId: string; isMeetingLocked: boolean; senderName?: string }) => {
+        if (!data?.targetUserId) return;
+        this.io.to(data.targetUserId).emit('meeting-security-update', {
+          isMeetingLocked: Boolean(data.isMeetingLocked),
+          senderName: String(data.senderName || socket.data.email || 'Participant').slice(0, 80),
+          senderId: authenticatedUserId,
+        });
       });
 
       socket.on('disconnect', () => {
-        // Remove from connected users
-        for (const [userId, socketId] of this.connectedUsers.entries()) {
-          if (socketId === socket.id) {
-            this.connectedUsers.delete(userId);
-            Logger.info(`User ${userId} disconnected`);
-            this.io.emit('user-status-changed', { userId, online: false });
-            break;
-          }
+        if (this.connectedUsers.get(authenticatedUserId) === socket.id) {
+          this.connectedUsers.delete(authenticatedUserId);
+          Logger.info(`User ${authenticatedUserId} disconnected`);
+          this.io.emit('user-status-changed', { userId: authenticatedUserId, online: false });
         }
       });
     });
 
-    Logger.info('✅ WebSocket Server initialized');
+    Logger.info('✅ WebSocket Server initialized with JWT handshake verification');
   }
 
   public static getOnlineUserIds(): string[] {

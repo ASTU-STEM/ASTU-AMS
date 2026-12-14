@@ -88,8 +88,9 @@ class FakePrisma {
 
   user = {
     findUnique: async ({ where }: any) => {
-      if (where.id) return this.store.users.find((u: any) => u.id === where.id) || null;
-      if (where.email) return this.store.users.find((u: any) => u.email === where.email) || null;
+      const store = this.store;
+      if (where.id) return store.users.find((u: any) => u.id === where.id) || null;
+      if (where.email) return store.users.find((u: any) => u.email === where.email) || null;
       return null;
     },
     findMany: async ({ where, skip, take }: any = {}) => {
@@ -105,23 +106,39 @@ class FakePrisma {
       return users.length;
     },
     create: async ({ data }: any) => {
-      const rec = { ...data, id: `dev-${Date.now()}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isActive: data.isActive ?? false };
-      this.store.users.push(rec);
-      writeDevDb(this.store);
+      const store = this.store;
+      const rec = { ...data, id: data.id || `dev-${Date.now()}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isActive: data.isActive ?? false };
+      store.users.push(rec);
+      writeDevDb(store);
+      return rec;
+    },
+    upsert: async ({ where, update, create }: any) => {
+      const store = this.store;
+      const idx = store.users.findIndex((u: any) => (where?.id && u.id === where.id) || (where?.email && u.email === where.email));
+      if (idx >= 0) {
+        store.users[idx] = { ...store.users[idx], ...update, updatedAt: new Date().toISOString() };
+        writeDevDb(store);
+        return store.users[idx];
+      }
+      const rec = { ...create, id: create?.id || where?.id || `dev-${Date.now()}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isActive: create?.isActive ?? false };
+      store.users.push(rec);
+      writeDevDb(store);
       return rec;
     },
     update: async ({ where, data }: any) => {
-      const idx = this.store.users.findIndex((u: any) => u.id === where.id || u.email === where.email);
+      const store = this.store;
+      const idx = store.users.findIndex((u: any) => u.id === where.id || u.email === where.email);
       if (idx === -1) throw new Error('User not found');
-      this.store.users[idx] = { ...this.store.users[idx], ...data, updatedAt: new Date().toISOString() };
-      writeDevDb(this.store);
-      return this.store.users[idx];
+      store.users[idx] = { ...store.users[idx], ...data, updatedAt: new Date().toISOString() };
+      writeDevDb(store);
+      return store.users[idx];
     },
     delete: async ({ where }: any) => {
-      const idx = this.store.users.findIndex((u: any) => u.id === where.id);
+      const store = this.store;
+      const idx = store.users.findIndex((u: any) => u.id === where.id);
       if (idx === -1) throw new Error('User not found');
-      const [removed] = this.store.users.splice(idx, 1);
-      writeDevDb(this.store);
+      const [removed] = store.users.splice(idx, 1);
+      writeDevDb(store);
       return removed;
     },
   };
@@ -409,6 +426,22 @@ class FakePrisma {
     findMany: async () => {
       const store = readDevDb();
       return store.departmentHeadProfiles || [];
+    },
+    upsert: async ({ where, update, create }: any) => {
+      const store = readDevDb();
+      store.departmentHeadProfiles = store.departmentHeadProfiles || [];
+      const idx = store.departmentHeadProfiles.findIndex(
+        (p: any) => (where?.userId && p.userId === where.userId) || (where?.id && p.id === where.id)
+      );
+      if (idx >= 0) {
+        store.departmentHeadProfiles[idx] = { ...store.departmentHeadProfiles[idx], ...update };
+        writeDevDb(store);
+        return store.departmentHeadProfiles[idx];
+      }
+      const created = { id: `dev-head-${Date.now()}`, ...create };
+      store.departmentHeadProfiles.push(created);
+      writeDevDb(store);
+      return created;
     },
   };
 
@@ -1318,6 +1351,9 @@ function isConnectionError(err: any): boolean {
 }
 
 function switchToFallback() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Database unreachable in production; refusing silent FakePrisma fallback.');
+  }
   if (!usingFallback) {
     Logger.warn('⚠️ Database unreachable at query time. Switching to in-memory FakePrisma for remaining requests.');
     usingFallback = true;
@@ -1327,7 +1363,7 @@ function switchToFallback() {
 
 /**
  * Wraps a Prisma model object so that every method call is try/caught.
- * If a connection error occurs, we swap the global client to FakePrisma
+ * If a connection error occurs in non-production environments, we swap the global client to FakePrisma
  * and retry the same call on the fallback model.
  */
 function wrapModel(modelName: string, realModel: any): any {
@@ -1340,7 +1376,7 @@ function wrapModel(modelName: string, realModel: any): any {
         try {
           return await original.apply(target, args);
         } catch (err: any) {
-          if (isConnectionError(err)) {
+          if (isConnectionError(err) && process.env.NODE_ENV !== 'production') {
             Logger.warn(`⚠️ Neon database connection reset on ${modelName}.${methodName}. Switching instantly to local fallback.`);
             switchToFallback();
             const fb = getFallback();
@@ -1366,12 +1402,18 @@ export const initPrisma = async () => {
   const rawUrl = process.env.DATABASE_URL || '';
   let dbUrl = rawUrl;
   if (dbUrl) {
-    const params: string[] = [];
-    if (!dbUrl.includes('connect_timeout')) params.push('connect_timeout=30');
-    if (!dbUrl.includes('pool_timeout')) params.push('pool_timeout=60');
-    if (!dbUrl.includes('connection_limit')) params.push('connection_limit=50');
-    if (params.length > 0) {
-      dbUrl += (dbUrl.includes('?') ? '&' : '?') + params.join('&');
+    try {
+      const parsedUrl = new URL(dbUrl);
+      if (!parsedUrl.searchParams.has('connect_timeout')) parsedUrl.searchParams.set('connect_timeout', '30');
+      if (!parsedUrl.searchParams.has('pool_timeout')) parsedUrl.searchParams.set('pool_timeout', '60');
+      if (!parsedUrl.searchParams.has('connection_limit')) parsedUrl.searchParams.set('connection_limit', '50');
+      const isLocalDb = ['localhost', '127.0.0.1', '::1'].includes(parsedUrl.hostname.toLowerCase());
+      if (process.env.NODE_ENV === 'production' && !isLocalDb && !parsedUrl.searchParams.has('sslmode')) {
+        parsedUrl.searchParams.set('sslmode', 'require');
+      }
+      dbUrl = parsedUrl.toString();
+    } catch {
+      // Fall back to rawUrl if custom connection URI format cannot be parsed by URL
     }
   }
 
@@ -1385,6 +1427,10 @@ export const initPrisma = async () => {
     usingFallback = false;
     Logger.info('✅ Connected to Neon Postgres database via Prisma.');
   } catch (e: any) {
+    if (process.env.NODE_ENV === 'production') {
+      Logger.error(`❌ Production PostgreSQL connection failed: ${e.message}`, e);
+      throw e;
+    }
     if (process.env.NODE_ENV === 'test') {
       Logger.warn('⚠️ Real PostgreSQL connection failed during tests. Falling back to FakePrisma.');
       client = getFallback();
@@ -1405,10 +1451,13 @@ export const initPrisma = async () => {
 };
 
 
-// Proxy that forwards to actual client after initialization, with auto-fallback
+// Proxy that forwards to actual client after initialization, with auto-fallback in non-production
 const proxy = new Proxy({}, {
   get(_, prop: string) {
     if (!client) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('Database client accessed before initialization in production.');
+      }
       client = getFallback();
     }
 

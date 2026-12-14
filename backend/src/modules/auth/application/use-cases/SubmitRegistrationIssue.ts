@@ -1,5 +1,6 @@
 import prisma from '../../../../core/config/db';
 import { EmailService } from '../../../../core/services/EmailService';
+import { sanitizeHtml } from '../../../../core/utils/security.utils';
 
 export interface SubmitRegistrationIssueRequest {
   fullName: string;
@@ -30,7 +31,7 @@ export class SubmitRegistrationIssue {
     try {
       await this.emailService.sendMail({
         to: 'REGISTRAR',
-        subject: `[ASTU Registrar Alert] New Registration Issue Submitted - ${issue.fullName} (${issue.studentId})`,
+        subject: `[ASTU Registrar Alert] New Registration Issue Submitted - ${issue.studentId}`,
         text: `A new registration data correction request has been submitted by ${issue.fullName} (Student ID: ${issue.studentId}). Please log in to the Registrar Portal to review their document and resolve the mismatch.`,
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; rounded-lg; color: #1e293b;">
@@ -44,27 +45,27 @@ export class SubmitRegistrationIssue {
               <table style="width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px;">
                 <tr style="border-bottom: 1px solid #f1f5f9;">
                   <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Alumnus Name:</td>
-                  <td style="padding: 8px 0; font-weight: bold; color: #0f172a;">${issue.fullName}</td>
+                  <td style="padding: 8px 0; font-weight: bold; color: #0f172a;">${sanitizeHtml(issue.fullName)}</td>
                 </tr>
                 <tr style="border-bottom: 1px solid #f1f5f9;">
                   <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Student ID:</td>
-                  <td style="padding: 8px 0; font-weight: bold; color: #003580;">${issue.studentId}</td>
+                  <td style="padding: 8px 0; font-weight: bold; color: #003580;">${sanitizeHtml(issue.studentId)}</td>
                 </tr>
                 <tr style="border-bottom: 1px solid #f1f5f9;">
                   <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Graduation Batch:</td>
-                  <td style="padding: 8px 0;">${issue.graduationYear}</td>
+                  <td style="padding: 8px 0;">${sanitizeHtml(issue.graduationYear)}</td>
                 </tr>
                 <tr style="border-bottom: 1px solid #f1f5f9;">
                   <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Contact Email:</td>
-                  <td style="padding: 8px 0;">${issue.contactEmail}</td>
+                  <td style="padding: 8px 0;">${sanitizeHtml(issue.contactEmail)}</td>
                 </tr>
                 <tr style="border-bottom: 1px solid #f1f5f9;">
                   <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Phone Number:</td>
-                  <td style="padding: 8px 0;">${issue.phoneNumber}</td>
+                  <td style="padding: 8px 0;">${sanitizeHtml(issue.phoneNumber)}</td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Mismatch Details:</td>
-                  <td style="padding: 8px 0; color: #b91c1c;">${issue.issueDescription}</td>
+                  <td style="padding: 8px 0; color: #b91c1c;">${sanitizeHtml(issue.issueDescription)}</td>
                 </tr>
               </table>
 

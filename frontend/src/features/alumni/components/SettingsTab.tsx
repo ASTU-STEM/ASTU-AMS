@@ -81,9 +81,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ preferences, onSavePre
       const res = await authService.send2FAOTP(targetEmail);
       if (res.ok) {
         toast.success(`Verification code sent to ${targetEmail}`);
-        if (res.data?.devCode) {
-          toast(`DEV CODE: ${res.data.devCode}`, { icon: '🔑', duration: 8000 });
-        }
       } else {
         toast.error(res.message || 'Failed to send code.');
       }
@@ -224,6 +221,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ preferences, onSavePre
     toast.dismiss('verify-2fa-setup');
 
     const isEnabling = !securityStatus?.twoFactorEnabled;
+    const toggleRes = await authService.toggle2FA(isEnabling, twoFactorCode.trim());
+    if (!toggleRes.ok) {
+      toast.error(toggleRes.message || 'Failed to update 2FA settings on server.');
+      return;
+    }
     const updatedStatus = { ...securityStatus, twoFactorEnabled: isEnabling };
     setSecurityStatus(updatedStatus);
     const updated = { ...prefs, digestFrequency: digest, donationEnabled, theme, twoFactorEnabled: isEnabling } as any;
@@ -865,19 +867,18 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ preferences, onSavePre
               </div>
 
               {setup2FAMode === 'app' ? (
-                <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-center space-y-2">
-                  <p className="text-[11px] font-bold text-gray-700">Scan QR Code or enter setup key in Authenticator app:</p>
-                  <div className="w-36 h-36 bg-white border border-gray-300 rounded-xl mx-auto flex items-center justify-center shadow-sm overflow-hidden p-1.5">
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(
-                        `otpauth://totp/ASTU AMS:${user?.email || (preferences as any)?.email || 'alumni@astu.edu.et'}?secret=ASTU2FASECRET367&issuer=ASTU AMS`
-                      )}`}
-                      alt="2FA QR Code"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <p className="text-[11px] font-mono font-bold bg-gray-200 px-3 py-1.5 rounded-lg text-gray-800 tracking-wider">ASTU2FASECRET367</p>
-                  <p className="text-[9px] text-gray-500">Account: <span className="font-semibold text-gray-700">{user?.email || 'alumni@astu.edu.et'}</span></p>
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-center space-y-2">
+                  <p className="text-xs font-bold text-amber-900">Per-Account Authenticator Provisioning</p>
+                  <p className="text-[11px] text-amber-800 leading-relaxed">
+                    Static shared setup keys are disabled for security. Use <strong>Email Verification</strong> below to receive a single-use 6-digit security code for your account ({user?.email || 'alumni@astu.edu.et'}).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSetup2FAMode('email')}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#003366] text-white text-xs font-bold hover:bg-[#00254d] transition-colors"
+                  >
+                    Switch to Email Verification
+                  </button>
                 </div>
               ) : (
                 <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-center space-y-3">

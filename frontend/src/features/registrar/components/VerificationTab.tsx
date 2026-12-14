@@ -2,6 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { VerificationRequest } from '../types/registrar.types';
 import toast from 'react-hot-toast';
 import { ExternalLink, Download, FileText, CheckCircle, XCircle, X } from 'lucide-react';
+import { openAuthenticatedUpload } from '../../../utils/security';
+import { AuthenticatedImage } from '../../../components/AuthenticatedImage';
 
 const UPLOAD_BASE = import.meta.env.VITE_API_BASE_URL?.replace('/api', '') || 'http://localhost:5000';
 
@@ -92,7 +94,7 @@ export const VerificationTab: React.FC<VerificationTabProps> = ({ verifications,
 
   const isImageFile = (url?: string) => {
     if (!url) return false;
-    return /\.(jpeg|jpg|gif|png|webp|bmp|svg)$/i.test(url);
+    return /\.(jpeg|jpg|gif|png|webp|bmp)$/i.test(url);
   };
 
   return (
@@ -354,11 +356,11 @@ export const VerificationTab: React.FC<VerificationTabProps> = ({ verifications,
                               <p className="text-sm text-slate-500 font-medium">No document provided</p>
                             </div>
                           ) : isImageFile(currentUrl) && !imgError ? (
-                            <img
+                            <AuthenticatedImage
                               src={currentUrl}
                               alt={`Submitted Document ${activeDocIndex + 1}`}
                               className="w-full h-auto max-h-72 object-contain bg-white"
-                              onError={() => setImgError(true)}
+                              onErrorFallback={() => setImgError(true)}
                             />
                           ) : (
                             <div className="flex flex-col items-center justify-center py-10 px-4">
@@ -372,23 +374,22 @@ export const VerificationTab: React.FC<VerificationTabProps> = ({ verifications,
                                 Click below to download or open the document
                               </p>
                               <div className="flex gap-2">
-                                <a
-                                  href={currentUrl}
-                                  download
-                                  className="inline-flex items-center gap-1.5 rounded-lg bg-astu-navy px-4 py-2 text-xs font-bold text-white hover:bg-astu-navy/90 transition-colors"
+                                <button
+                                  type="button"
+                                  onClick={() => openAuthenticatedUpload(currentUrl, `verification-${activeDocIndex + 1}`).catch(() => toast.error('Unable to download verification document'))}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-astu-navy px-4 py-2 text-xs font-bold text-white hover:bg-astu-navy/90 transition-colors cursor-pointer"
                                 >
                                   <Download className="h-3.5 w-3.5" />
                                   Download
-                                </a>
-                                <a
-                                  href={currentUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openAuthenticatedUpload(currentUrl).catch(() => toast.error('Unable to open verification document'))}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" />
                                   Open
-                                </a>
+                                </button>
                               </div>
                             </div>
                           )}

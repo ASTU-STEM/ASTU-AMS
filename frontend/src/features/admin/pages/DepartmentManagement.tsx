@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { escapeHtml } from '../../../utils/security';
 import {
   Building2,
   Download,
@@ -766,12 +767,12 @@ export default function DepartmentManagement() {
                       .map(
                         (d) => `
                       <tr>
-                        <td><span class="badge">${d.code}</span></td>
-                        <td><strong>${d.name}</strong></td>
-                        <td>${d.school || 'SEEC'}</td>
-                        <td>${d.headName || 'Unassigned'}</td>
-                        <td>${d.alumniCount}</td>
-                        <td>${d.status || 'Active'}</td>
+                        <td><span class="badge">${escapeHtml(d.code)}</span></td>
+                        <td><strong>${escapeHtml(d.name)}</strong></td>
+                        <td>${escapeHtml(d.school || 'SEEC')}</td>
+                        <td>${escapeHtml(d.headName || 'Unassigned')}</td>
+                        <td>${escapeHtml(d.alumniCount)}</td>
+                        <td>${escapeHtml(d.status || 'Active')}</td>
                       </tr>
                     `
                       )

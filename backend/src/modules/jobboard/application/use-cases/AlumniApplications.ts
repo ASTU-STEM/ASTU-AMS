@@ -40,9 +40,12 @@ export class ApplyToJob {
       throw new JobNotPublishedError();
     }
 
-    // 3. Job must not be closed/archived
+    // 3. Job must not be closed/archived and must be actively published
     if (job.status === 'CLOSED' || job.status === 'ARCHIVED') {
       throw new JobClosedError();
+    }
+    if (job.status !== 'PUBLISHED' || !job.isActive) {
+      throw new JobNotPublishedError();
     }
 
     // 4. Job deadline must not have passed

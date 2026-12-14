@@ -48,27 +48,43 @@ export class AlumniController {
     try {
       const userId = (req as any).user?.userId;
       let rawData = req.body;
-      
+
       // Handle multipart form data if frontend sends profileData as a JSON string
       if (req.body.profileData) {
         try {
           rawData = JSON.parse(req.body.profileData);
-        } catch (e) {
+        } catch {
           rawData = {};
         }
       }
 
-      // Add uploaded file paths to the rawData
+      // Strip privileged/immutable academic & authentication fields to prevent mass assignment
+      const BLOCKED_FIELDS = new Set([
+        'id', 'userId', 'email', 'studentId', 'cgpa', 'graduationYear',
+        'departmentId', 'isVerified', 'status', 'pendingVerificationCode',
+        'verificationCodeExpiresAt', 'pendingPasswordHash', 'pendingVerificationAttempts',
+        'verificationChannel', 'role', 'isActive',
+      ]);
+      const sanitizedData: Record<string, any> = {};
+      if (rawData && typeof rawData === 'object') {
+        for (const [k, v] of Object.entries(rawData)) {
+          if (!BLOCKED_FIELDS.has(k)) {
+            sanitizedData[k] = v;
+          }
+        }
+      }
+
+      // Add uploaded file paths
       const files = req.files as { [fieldname: string]: Express.Multer.File[] };
       if (files?.avatar?.[0]) {
-        rawData.profilePicture = `/uploads/profiles/${files.avatar[0].filename}`;
+        sanitizedData.profilePicture = `/uploads/profiles/${files.avatar[0].filename}`;
       }
       if (files?.resume?.[0]) {
-        rawData.resumeUrl = `/uploads/resumes/${files.resume[0].filename}`;
+        sanitizedData.resumeUrl = `/uploads/resumes/${files.resume[0].filename}`;
       }
 
       const useCase = new UpdateAlumniProfile(alumniRepo);
-      const result = await useCase.execute(userId, rawData);
+      const result = await useCase.execute(userId, sanitizedData);
       return sendSuccess(res, 'Profile updated successfully', result);
     } catch (err) {
       next(err);
@@ -216,58 +232,66 @@ export class AlumniController {
   static async initializeChapaDocumentPayment(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user?.userId;
-      const { documentType, additionalInstructions, amount } = req.body;
+      const { documentType, additionalInstructions } = req.body;
+      const requestedAmount = Number(req.body.amount);
+      const safeAmount = Number.isFinite(requestedAmount) && requestedAmount > 0 ? requestedAmount : 250;
+
+      const secretKey = process.env.CHAPA_SECRET_KEY || '';
+      if (!secretKey) {
+        return res.status(503).json({ success: false, message: 'Chapa payment gateway is not configured.' });
+      }
 
       const profile = await alumniRepo.findByUserId(userId);
       const userEmail = (req as any).user?.email || 'alumni@astu.edu.et';
 
-      const tx_ref = `ASTU-DOC-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const crypto = require('crypto');
+      const tx_ref = `ASTU-DOC-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
       const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-      const secretKey = process.env.CHAPA_SECRET_KEY || 'CHASECK_TEST-CHAPA_TEST_PRIV_YzGCRitzQDtxL9mPiBcgfHAd7M1E7HlvGbAnwP1F';
+      const callbackUrl = process.env.CHAPA_CALLBACK_URL || `${frontendUrl}/alumni/dashboard?tab=documents`;
 
-      let checkoutUrl = `${frontendUrl}/alumni/dashboard?tab=documents&tx_ref=${tx_ref}&status=success`;
-      const callbackUrl = process.env.CHAPA_CALLBACK_URL || 'https://webhook.site/astu-chapa-callback';
-
-      try {
-        const nameParts = (profile?.fullName || userEmail.split('@')[0] || 'Alumni ASTU').split(' ');
-        const chapaRes = await axios.post(
-          'https://api.chapa.co/v1/transaction/initialize',
-          {
-            amount: String(amount || 250),
-            currency: 'ETB',
-            email: profile?.email || userEmail,
-            first_name: nameParts[0] || 'Alumni',
-            last_name: nameParts[1] || 'Graduate',
-            tx_ref,
-            callback_url: callbackUrl,
-            return_url: `${frontendUrl}/alumni/dashboard?tab=documents&tx_ref=${tx_ref}`,
-            customization: {
-              title: `ASTU Registrar - ${documentType || 'Document Fee'}`,
-              description: `Payment for ${documentType}`
-            }
-          },
-          {
-            headers: {
-              Authorization: `Bearer ${secretKey}`,
-              'Content-Type': 'application/json'
-            }
+      const nameParts = (profile?.fullName || userEmail.split('@')[0] || 'Alumni ASTU').split(' ');
+      const chapaRes = await axios.post(
+        'https://api.chapa.co/v1/transaction/initialize',
+        {
+          amount: String(safeAmount),
+          currency: 'ETB',
+          email: profile?.email || userEmail,
+          first_name: nameParts[0] || 'Alumni',
+          last_name: nameParts[1] || 'Graduate',
+          tx_ref,
+          callback_url: callbackUrl,
+          return_url: `${frontendUrl}/alumni/dashboard?tab=documents&tx_ref=${tx_ref}`,
+          customization: {
+            title: `ASTU Registrar - ${documentType || 'Document Fee'}`,
+            description: `Payment for ${documentType || 'Document'}`
           }
-        );
-
-        if (chapaRes.data?.data?.checkout_url) {
-          checkoutUrl = chapaRes.data.data.checkout_url;
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/json'
+          }
         }
-      } catch (err: any) {
-        console.warn('Chapa direct API init note:', err?.response?.data || err?.message);
+      );
+
+      const checkoutUrl = chapaRes.data?.data?.checkout_url || '';
+      if (!checkoutUrl) {
+        return res.status(502).json({ success: false, message: 'Failed to initialize Chapa payment checkout.' });
       }
+
+      await prisma.analyticsCache.upsert({
+        where: { key: `chapa_pending_${tx_ref}` },
+        update: { data: { userId, amount: safeAmount, kind: 'DOCUMENT' } as any, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) },
+        create: { key: `chapa_pending_${tx_ref}`, data: { userId, amount: safeAmount, kind: 'DOCUMENT' } as any, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) },
+      }).catch(() => {});
 
       return sendSuccess(res, 'Chapa payment initialized successfully', {
         tx_ref,
         checkout_url: checkoutUrl,
-        amount: amount || 250,
+        amount: safeAmount,
         documentType,
         additionalInstructions,
-        publicKey: process.env.CHAPA_PUBLIC_KEY || 'CHAPUBK_TEST-CHAPA_TEST_PUB_14O385pJ_W6EtvLu8ASyLUJNWW5zbiecD0VDSRVS'
+        publicKey: process.env.CHAPA_PUBLIC_KEY || ''
       });
     } catch (err) {
       next(err);
@@ -278,20 +302,45 @@ export class AlumniController {
     try {
       const userId = (req as any).user?.userId;
       const { tx_ref, documentType, additionalInstructions, amount } = req.body;
-
-      let profile = await alumniRepo.findByUserId(userId);
-      const secretKey = process.env.CHAPA_SECRET_KEY || 'CHASECK_TEST-CHAPA_TEST_PRIV_EXBJNVJ-o3qdJOo6mib_8geuuuzPNZ6B2lLckMJQ';
-
-      // Verify with Chapa API
-      try {
-        await axios.get(`https://api.chapa.co/v1/transaction/verify/${tx_ref}`, {
-          headers: { Authorization: `Bearer ${secretKey}` }
-        });
-      } catch (e: any) {
-        console.warn('Chapa API verification note:', e?.response?.data || e?.message);
+      if (!tx_ref || typeof tx_ref !== 'string' || !/^ASTU-DOC-[A-Za-z0-9_-]+$/.test(tx_ref)) {
+        return res.status(400).json({ success: false, message: 'Valid transaction reference (tx_ref) is required.' });
       }
 
-      // Ensure alumni profile exists if not already present
+      const secretKey = process.env.CHAPA_SECRET_KEY || '';
+      if (!secretKey) {
+        return res.status(503).json({ success: false, message: 'Chapa verification gateway is not configured.' });
+      }
+
+      // Replay guard
+      const alreadyRedeemed = await prisma.analyticsCache.findUnique({ where: { key: `chapa_tx_${tx_ref}` } }).catch(() => null);
+      if (alreadyRedeemed) {
+        return res.status(409).json({ success: false, message: 'This payment reference has already been redeemed.' });
+      }
+
+      // Verify with Chapa API (fail closed)
+      const verifyRes = await axios.get(`https://api.chapa.co/v1/transaction/verify/${encodeURIComponent(tx_ref)}`, {
+        headers: { Authorization: `Bearer ${secretKey}` }
+      });
+      const txData = verifyRes.data?.data;
+      if (verifyRes.data?.status !== 'success' || txData?.status !== 'success') {
+        return res.status(402).json({ success: false, message: 'Chapa transaction verification failed or payment is incomplete.' });
+      }
+
+      const pendingEntry = await prisma.analyticsCache.findUnique({ where: { key: `chapa_pending_${tx_ref}` } }).catch(() => null);
+      if (pendingEntry && (pendingEntry.data as any)?.userId && (pendingEntry.data as any).userId !== userId) {
+        return res.status(403).json({ success: false, message: 'Transaction reference does not belong to this account.' });
+      }
+      const verifiedAmount = Number(txData.amount || 0);
+      const expectedAmount = Number((pendingEntry?.data as any)?.amount || amount || 0);
+      if (expectedAmount > 0 && verifiedAmount < expectedAmount) {
+        return res.status(402).json({ success: false, message: 'Verified payment amount is less than required.' });
+      }
+
+      await prisma.analyticsCache.create({
+        data: { key: `chapa_tx_${tx_ref}`, data: { userId, kind: 'DOCUMENT', amount: verifiedAmount } as any, expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) }
+      }).catch(() => {});
+
+      let profile = await alumniRepo.findByUserId(userId);
       if (!profile) {
         const existingDept = await prisma.department.findFirst();
         profile = await prisma.alumniProfile.create({
@@ -307,23 +356,22 @@ export class AlumniController {
         }) as any;
       }
 
-      // Create document request record in DB directly for Registrar
       const useCase = new RequestDocument(alumniRepo, docRepo, logger);
       const result = await useCase.execute(
         userId,
         {
           documentType,
           additionalInstructions: additionalInstructions
-            ? `[Paid ${amount} ETB via Chapa | TxRef: ${tx_ref}] ${additionalInstructions}`
-            : `[Paid ${amount} ETB via Chapa | TxRef: ${tx_ref}]`
+            ? `[Paid ${verifiedAmount} ETB via Chapa | TxRef: ${tx_ref}] ${additionalInstructions}`
+            : `[Paid ${verifiedAmount} ETB via Chapa | TxRef: ${tx_ref}]`
         },
         req.ip || 'unknown'
       );
 
-      return sendSuccess(res, `Payment of ${amount} ETB verified via Chapa. Document request dispatched to ASTU Registrar!`, {
+      return sendSuccess(res, `Payment of ${verifiedAmount} ETB verified via Chapa. Document request dispatched to ASTU Registrar!`, {
         ...result,
         tx_ref,
-        amount,
+        amount: verifiedAmount,
         paymentStatus: 'COMPLETED'
       }, 201);
     } catch (err) {
@@ -1079,18 +1127,37 @@ export class AlumniController {
       if (!alumni) return res.status(400).json({ success: false, message: 'Alumni profile required' });
       const alumniId = alumni.id;
 
+      const amount = Number(req.body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ success: false, message: 'Donation amount must be a positive number.' });
+      }
+      const campaignId = String(req.body.campaignId || '').trim();
+      const paymentRef = String(req.body.paymentRef || '').trim();
+      if (!campaignId || !paymentRef) {
+        return res.status(400).json({ success: false, message: 'Campaign ID and verified paymentRef are required.' });
+      }
+
+      // Require that paymentRef has already been verified via verifyChapaDonationPayment (or Chapa gateway)
+      const verifiedTx = await prisma.analyticsCache.findUnique({ where: { key: `chapa_tx_${paymentRef}` } }).catch(() => null);
+      if (!verifiedTx) {
+        return res.status(402).json({
+          success: false,
+          message: 'Direct unverified donations are disabled. Please verify payment via Chapa first.',
+        });
+      }
+
       const donation = await prisma.donationRecord.create({
         data: {
           alumniId,
-          campaignId: req.body.campaignId,
-          amount: Number(req.body.amount),
-          paymentRef: req.body.paymentRef || null
+          campaignId,
+          amount,
+          paymentRef
         }
       });
       await prisma.donationCampaign.update({
-        where: { id: req.body.campaignId },
+        where: { id: campaignId },
         data: {
-          raised: { increment: Number(req.body.amount) },
+          raised: { increment: amount },
           donorCount: { increment: 1 }
         }
       });
@@ -1101,7 +1168,14 @@ export class AlumniController {
   static async initializeChapaDonationPayment(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user?.userId;
-      const { campaignId, amount, donorName } = req.body;
+      const { campaignId, donorName } = req.body;
+      const requestedAmount = Number(req.body.amount);
+      const safeAmount = Number.isFinite(requestedAmount) && requestedAmount > 0 ? requestedAmount : 500;
+
+      const secretKey = process.env.CHAPA_SECRET_KEY || '';
+      if (!secretKey) {
+        return res.status(503).json({ success: false, message: 'Chapa payment gateway is not configured.' });
+      }
 
       const profile = await alumniRepo.findByUserId(userId);
       const userEmail = (req as any).user?.email || 'alumni@astu.edu.et';
@@ -1111,53 +1185,54 @@ export class AlumniController {
         campaign = await prisma.donationCampaign.findUnique({ where: { id: campaignId } });
       }
 
-      const tx_ref = `ASTU-DON-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const crypto = require('crypto');
+      const tx_ref = `ASTU-DON-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
       const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-      const secretKey = process.env.CHAPA_SECRET_KEY || 'CHASECK_TEST-CHAPA_TEST_PRIV_YzGCRitzQDtxL9mPiBcgfHAd7M1E7HlvGbAnwP1F';
+      const callbackUrl = process.env.CHAPA_CALLBACK_URL || `${frontendUrl}/alumni/dashboard?tab=donations`;
 
-      let checkoutUrl = `${frontendUrl}/alumni/dashboard?tab=donations&tx_ref=${tx_ref}&status=success`;
-      const callbackUrl = process.env.CHAPA_CALLBACK_URL || 'https://webhook.site/astu-chapa-callback';
-
-      try {
-        const nameParts = (donorName || profile?.fullName || userEmail.split('@')[0] || 'Alumni ASTU').split(' ');
-        const chapaRes = await axios.post(
-          'https://api.chapa.co/v1/transaction/initialize',
-          {
-            amount: String(amount || 500),
-            currency: 'ETB',
-            email: profile?.email || userEmail,
-            first_name: nameParts[0] || 'Alumni',
-            last_name: nameParts[1] || 'Donor',
-            tx_ref,
-            callback_url: callbackUrl,
-            return_url: `${frontendUrl}/alumni/dashboard?tab=donations&tx_ref=${tx_ref}`,
-            customization: {
-              title: campaign?.title || 'ASTU Alumni Giving',
-              description: `Donation of ${amount} ETB to ASTU`
-            }
-          },
-          {
-            headers: {
-              Authorization: `Bearer ${secretKey}`,
-              'Content-Type': 'application/json'
-            }
+      const nameParts = (donorName || profile?.fullName || userEmail.split('@')[0] || 'Alumni ASTU').split(' ');
+      const chapaRes = await axios.post(
+        'https://api.chapa.co/v1/transaction/initialize',
+        {
+          amount: String(safeAmount),
+          currency: 'ETB',
+          email: profile?.email || userEmail,
+          first_name: nameParts[0] || 'Alumni',
+          last_name: nameParts[1] || 'Donor',
+          tx_ref,
+          callback_url: callbackUrl,
+          return_url: `${frontendUrl}/alumni/dashboard?tab=donations&tx_ref=${tx_ref}`,
+          customization: {
+            title: campaign?.title || 'ASTU Alumni Giving',
+            description: `Donation of ${safeAmount} ETB to ASTU`
           }
-        );
-
-        if (chapaRes.data?.data?.checkout_url) {
-          checkoutUrl = chapaRes.data.data.checkout_url;
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/json'
+          }
         }
-      } catch (err: any) {
-        console.warn('Chapa donation init note:', err?.response?.data || err?.message);
+      );
+
+      const checkoutUrl = chapaRes.data?.data?.checkout_url || '';
+      if (!checkoutUrl) {
+        return res.status(502).json({ success: false, message: 'Failed to initialize Chapa donation checkout.' });
       }
+
+      await prisma.analyticsCache.upsert({
+        where: { key: `chapa_pending_${tx_ref}` },
+        update: { data: { userId, amount: safeAmount, campaignId, kind: 'DONATION' } as any, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) },
+        create: { key: `chapa_pending_${tx_ref}`, data: { userId, amount: safeAmount, campaignId, kind: 'DONATION' } as any, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) },
+      }).catch(() => {});
 
       return sendSuccess(res, 'Chapa donation payment initialized successfully', {
         tx_ref,
         checkout_url: checkoutUrl,
-        amount: amount || 500,
+        amount: safeAmount,
         campaignId,
         campaignTitle: campaign?.title || 'ASTU Scholarship Fund 2026',
-        publicKey: process.env.CHAPA_PUBLIC_KEY || 'CHAPUBK_TEST-CHAPA_TEST_PUB_osvjFpEwm_HgJWO-HKsW6YKx6U0bz5fXIvyUcCzK'
+        publicKey: process.env.CHAPA_PUBLIC_KEY || ''
       });
     } catch (err) { next(err); }
   }
@@ -1165,21 +1240,44 @@ export class AlumniController {
   static async verifyChapaDonationPayment(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user?.userId;
-      const { tx_ref, campaignId, amount } = req.body;
-
-      let profile = await alumniRepo.findByUserId(userId);
-      const secretKey = process.env.CHAPA_SECRET_KEY || 'CHASECK_TEST-CHAPA_TEST_PRIV_YzGCRitzQDtxL9mPiBcgfHAd7M1E7HlvGbAnwP1F';
-
-      // Verify with Chapa API
-      try {
-        await axios.get(`https://api.chapa.co/v1/transaction/verify/${tx_ref}`, {
-          headers: { Authorization: `Bearer ${secretKey}` }
-        });
-      } catch (e: any) {
-        console.warn('Chapa donation verification note:', e?.response?.data || e?.message);
+      const { tx_ref, campaignId } = req.body;
+      if (!tx_ref || typeof tx_ref !== 'string' || !/^ASTU-DON-[A-Za-z0-9_-]+$/.test(tx_ref)) {
+        return res.status(400).json({ success: false, message: 'Valid transaction reference (tx_ref) is required.' });
       }
 
-      // Ensure alumni profile exists if not already present
+      const secretKey = process.env.CHAPA_SECRET_KEY || '';
+      if (!secretKey) {
+        return res.status(503).json({ success: false, message: 'Chapa verification gateway is not configured.' });
+      }
+
+      const alreadyRedeemed = await prisma.analyticsCache.findUnique({ where: { key: `chapa_tx_${tx_ref}` } }).catch(() => null);
+      if (alreadyRedeemed) {
+        return res.status(409).json({ success: false, message: 'This payment reference has already been redeemed.' });
+      }
+
+      const verifyRes = await axios.get(`https://api.chapa.co/v1/transaction/verify/${encodeURIComponent(tx_ref)}`, {
+        headers: { Authorization: `Bearer ${secretKey}` }
+      });
+      const txData = verifyRes.data?.data;
+      if (verifyRes.data?.status !== 'success' || txData?.status !== 'success') {
+        return res.status(402).json({ success: false, message: 'Chapa transaction verification failed or payment is incomplete.' });
+      }
+
+      const verifiedAmount = Number(txData.amount || 0);
+      if (!Number.isFinite(verifiedAmount) || verifiedAmount <= 0) {
+        return res.status(402).json({ success: false, message: 'Invalid verified transaction amount.' });
+      }
+
+      const pendingEntry = await prisma.analyticsCache.findUnique({ where: { key: `chapa_pending_${tx_ref}` } }).catch(() => null);
+      if (pendingEntry && (pendingEntry.data as any)?.userId && (pendingEntry.data as any).userId !== userId) {
+        return res.status(403).json({ success: false, message: 'Transaction reference does not belong to this account.' });
+      }
+
+      await prisma.analyticsCache.create({
+        data: { key: `chapa_tx_${tx_ref}`, data: { userId, kind: 'DONATION', amount: verifiedAmount } as any, expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) }
+      }).catch(() => {});
+
+      let profile = await alumniRepo.findByUserId(userId);
       if (!profile) {
         const existingDept = await prisma.department.findFirst();
         profile = await prisma.alumniProfile.create({
@@ -1195,34 +1293,29 @@ export class AlumniController {
         }) as any;
       }
 
-      // Record donation and update campaign in DB
       let updatedCampaign = null;
       if (campaignId) {
-        try {
-          await prisma.donationRecord.create({
-            data: {
-              alumniId: (profile as any)?.id || 'system',
-              campaignId,
-              amount: Number(amount || 500),
-              paymentRef: tx_ref
-            }
-          });
+        await prisma.donationRecord.create({
+          data: {
+            alumniId: (profile as any).id,
+            campaignId,
+            amount: verifiedAmount,
+            paymentRef: tx_ref
+          }
+        });
 
-          updatedCampaign = await prisma.donationCampaign.update({
-            where: { id: campaignId },
-            data: {
-              raised: { increment: Number(amount || 500) },
-              donorCount: { increment: 1 }
-            }
-          });
-        } catch (dbErr) {
-          console.warn('Donation DB update note:', dbErr);
-        }
+        updatedCampaign = await prisma.donationCampaign.update({
+          where: { id: campaignId },
+          data: {
+            raised: { increment: verifiedAmount },
+            donorCount: { increment: 1 }
+          }
+        });
       }
 
-      return sendSuccess(res, `Donation of ${amount} ETB verified via Chapa!`, {
+      return sendSuccess(res, `Donation of ${verifiedAmount} ETB verified via Chapa!`, {
         tx_ref,
-        amount,
+        amount: verifiedAmount,
         campaign: updatedCampaign,
         paymentStatus: 'COMPLETED'
       }, 201);
@@ -1270,8 +1363,21 @@ export class AlumniController {
       const existingProfile = await prisma.alumniProfile.findUnique({ where: { userId } });
       if (!existingProfile) return res.status(404).json({ success: false, message: 'Profile not found' });
 
+      const ALLOWED_PREF_KEYS = new Set([
+        ...Object.keys(AlumniController.DEFAULT_PREFERENCES),
+        'company', 'currentRole', 'location', 'employmentType', 'industry', 'desiredSalaryMin', 'privacySettings',
+      ]);
+      const safePatch: Record<string, any> = {};
+      if (req.body && typeof req.body === 'object') {
+        for (const [k, v] of Object.entries(req.body)) {
+          if (ALLOWED_PREF_KEYS.has(k)) {
+            safePatch[k] = v;
+          }
+        }
+      }
+
       const currentPrefs = (existingProfile.preferences as any) || {};
-      const updatedPrefs = { ...AlumniController.DEFAULT_PREFERENCES, ...currentPrefs, ...req.body };
+      const updatedPrefs = { ...AlumniController.DEFAULT_PREFERENCES, ...currentPrefs, ...safePatch };
       const isCgpaPublic = updatedPrefs.shareCgpaToEmployers !== false;
 
       const profile = await prisma.alumniProfile.update({
@@ -1567,9 +1673,13 @@ export class AlumniController {
         filteredProfiles = filteredProfiles.filter((p: any) => p.employmentStatus === 'EMPLOYED' || p.employmentStatus === 'SELF_EMPLOYED');
       }
 
-      // Filter out duplicate profiles
+      // Enforce alumni privacy preferences & remove duplicate profiles
+      const visibleProfiles = filteredProfiles.filter((p: any) => {
+        const prefs = (p.preferences as any) || {};
+        return prefs.profileVisibleToAlumni !== false && prefs.profileVisibleToPeers !== false;
+      });
       const uniqueProfilesMap = new Map<string, any>();
-      for (const p of filteredProfiles) {
+      for (const p of visibleProfiles) {
         const key = p.studentId || p.fullName;
         if (!uniqueProfilesMap.has(key)) {
           uniqueProfilesMap.set(key, p);
@@ -1614,6 +1724,9 @@ export class AlumniController {
           ? `Class of ${p.graduationYear || 2024} graduate in ${p.department?.name || 'Engineering'}. Dedicated engineering professional focused on technology innovation and software solutions.`
           : rawBio;
 
+        const prefs = (p.preferences as any) || {};
+        const showCgpa = p.isCgpaPublic !== false && prefs.shareCgpaToEmployers !== false;
+
         return {
           id: p.id,
           userId: p.userId,
@@ -1628,12 +1741,9 @@ export class AlumniController {
           isHiring: isHiringBadge,
           skills: skillsArray,
           bio: cleanBioText,
-          email: p.email || '',
           linkedIn: p.linkedIn || '',
-          cgpa: p.cgpa,
+          cgpa: showCgpa ? p.cgpa : null,
           employmentStatus: p.employmentStatus,
-          salary: p.salary,
-          gender: p.gender,
           isVerified: p.isVerified
         };
       });

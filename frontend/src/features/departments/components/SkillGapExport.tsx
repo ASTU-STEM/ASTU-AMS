@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FileText, Table, Download, X, CheckCircle, Loader2, FileSpreadsheet, Code2, Building2, ShieldCheck } from 'lucide-react';
 import { SkillGapExportOption } from '../types/skillGap.types';
 import toast from 'react-hot-toast';
+import { escapeHtml } from '../../../utils/security';
 
 interface SkillGapExportProps {
   onExport: (option: SkillGapExportOption) => void;
@@ -82,7 +83,7 @@ export const SkillGapExport: React.FC<SkillGapExportProps> = ({
           <!DOCTYPE html>
           <html>
             <head>
-              <title>ASTU Skill Gap Report - ${departmentName}</title>
+              <title>ASTU Skill Gap Report - ${escapeHtml(departmentName)}</title>
               <style>
                 body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 30px; color: #1e293b; background: #fff; }
                 .header { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px solid #003366; padding-bottom: 16px; margin-bottom: 24px; }
@@ -111,15 +112,15 @@ export const SkillGapExport: React.FC<SkillGapExportProps> = ({
                   <img src="${logoUrl}" alt="ASTU Logo" class="logo-img" onerror="this.style.display='none'" />
                   <div class="title-area">
                     <h1>Adama Science and Technology University</h1>
-                    <h2>Department of ${departmentName} - Skill Gap & Workforce Demand Report</h2>
+                    <h2>Department of ${escapeHtml(departmentName)} - Skill Gap & Workforce Demand Report</h2>
                   </div>
                 </div>
                 <div class="badge">ABET Accredited</div>
               </div>
 
               <div class="meta-grid">
-                <div class="meta-item"><strong>Department:</strong> ${departmentName}</div>
-                <div class="meta-item"><strong>Date Generated:</strong> ${new Date().toLocaleDateString('en-US', { dateStyle: 'full' })}</div>
+                <div class="meta-item"><strong>Department:</strong> ${escapeHtml(departmentName)}</div>
+                <div class="meta-item"><strong>Date Generated:</strong> ${escapeHtml(new Date().toLocaleDateString('en-US', { dateStyle: 'full' }))}</div>
                 <div class="meta-item"><strong>Analyzed Skills:</strong> ${demandSkills.length} Market Competencies</div>
               </div>
 
@@ -127,8 +128,8 @@ export const SkillGapExport: React.FC<SkillGapExportProps> = ({
               <div class="kpi-grid">
                 ${kpis.slice(0, 4).map((k: any) => `
                   <div class="kpi-card">
-                    <div class="lbl">${k.label}</div>
-                    <div class="val">${k.value}</div>
+                    <div class="lbl">${escapeHtml(k.label)}</div>
+                    <div class="val">${escapeHtml(k.value)}</div>
                   </div>
                 `).join('')}
               </div>
@@ -147,11 +148,11 @@ export const SkillGapExport: React.FC<SkillGapExportProps> = ({
                 <tbody>
                   ${demandSkills.map((ds: any) => `
                     <tr>
-                      <td><strong>${ds.skill}</strong></td>
-                      <td>${ds.category || 'Core'}</td>
-                      <td>${ds.demandLevel}%</td>
-                      <td>${ds.coverageLevel}%</td>
-                      <td style="color: ${ds.gapScore >= 30 ? '#dc2626' : '#059669'}; font-weight: 700;">${ds.gapScore}%</td>
+                      <td><strong>${escapeHtml(ds.skill)}</strong></td>
+                      <td>${escapeHtml(ds.category || 'Core')}</td>
+                      <td>${escapeHtml(ds.demandLevel)}%</td>
+                      <td>${escapeHtml(ds.coverageLevel)}%</td>
+                      <td style="color: ${ds.gapScore >= 30 ? '#dc2626' : '#059669'}; font-weight: 700;">${escapeHtml(ds.gapScore)}%</td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -170,10 +171,10 @@ export const SkillGapExport: React.FC<SkillGapExportProps> = ({
                 <tbody>
                   ${recs.map((r: any) => `
                     <tr>
-                      <td><strong>${r.action || r.title || 'Curriculum Enhancement'}</strong></td>
-                      <td>${r.category || (Array.isArray(r.affectedDepartments) ? r.affectedDepartments[0] : 'Curriculum')}</td>
-                      <td style="text-transform: uppercase; font-weight: 700;">${r.priority || 'high'}</td>
-                      <td>${r.suggestedTimeline || 'Academic Year 2025/2026'}</td>
+                      <td><strong>${escapeHtml(r.action || r.title || 'Curriculum Enhancement')}</strong></td>
+                      <td>${escapeHtml(r.category || (Array.isArray(r.affectedDepartments) ? r.affectedDepartments[0] : 'Curriculum'))}</td>
+                      <td style="text-transform: uppercase; font-weight: 700;">${escapeHtml(r.priority || 'high')}</td>
+                      <td>${escapeHtml(r.suggestedTimeline || 'Academic Year 2025/2026')}</td>
                     </tr>
                   `).join('')}
                 </tbody>

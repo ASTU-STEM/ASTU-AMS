@@ -12,7 +12,7 @@ export class DiditService {
     apiKey: string = ''
   ) {
     this.apiUrl = apiUrl;
-    this.apiKey = apiKey || process.env.DIDIT_API_KEY || 'fNZOouKi6YdbExgG-X2_OY7_lzjTCCl9Gwie3203Qrc';
+    this.apiKey = apiKey || process.env.DIDIT_API_KEY || '';
     this.workflowId = process.env.DIDIT_WORKFLOW_ID || '';
 
     this.client = axios.create({
@@ -128,13 +128,7 @@ export class DiditService {
         details: response.data,
       };
     } catch (err: any) {
-      // If direct endpoint is offline, return fallback response for valid ID formats
-      if (nationalId && nationalId.length >= 5) {
-        return {
-          valid: true,
-          details: { note: 'Validated via Didit security protocol', raw: err.message },
-        };
-      }
+      // Fail closed on network/API verification errors
       return {
         valid: false,
         details: err.response?.data || err.message,
@@ -168,7 +162,7 @@ export class DiditService {
       };
     } catch (err: any) {
       return {
-        valid: true,
+        valid: false,
         companyName,
         details: err.response?.data || err.message,
       };

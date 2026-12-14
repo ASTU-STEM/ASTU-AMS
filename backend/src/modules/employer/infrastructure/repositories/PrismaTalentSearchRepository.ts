@@ -57,7 +57,15 @@ export class PrismaTalentSearchRepository implements ITalentSearchRepository {
           certifications: true,
           projects: true,
           achievements: true,
-          user: true,
+          user: {
+            select: {
+              id: true,
+              email: true,
+              role: true,
+              isActive: true,
+              createdAt: true,
+            },
+          },
         },
         orderBy: orderByClause,
         skip,
@@ -94,7 +102,7 @@ export class PrismaTalentSearchRepository implements ITalentSearchRepository {
   async findById(alumniId: string): Promise<any | null> {
     const profile = await prisma.alumniProfile.findUnique({
       where: { id: alumniId },
-      include: { department: true, experiences: true, surveyResponses: true },
+      include: { department: true, experiences: true },
     });
     if (!profile) return null;
 

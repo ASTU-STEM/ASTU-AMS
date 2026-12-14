@@ -1,11 +1,12 @@
 import { EmailService } from '../../../../core/services/EmailService';
+import { sanitizeHtml } from '../../../../core/utils/security.utils';
 import prisma from '../../../../core/config/db';
 
 /**
  * SubmitManualVerification
  * 
  * For alumni who don't have access to their email and can't use Didit.
- * Stores the submitted documents in DocumentRequest table so the
+ * Stores the submitted documents in VerificationRequest table so the
  * Registrar/Admin portal can review and approve them later.
  */
 export class SubmitManualVerification {
@@ -28,7 +29,6 @@ export class SubmitManualVerification {
       throw new Error('Student ID is required.');
     }
 
-    // Find the alumni profile
     const profile = await prisma.alumniProfile.findUnique({
       where: { studentId },
     });
@@ -41,8 +41,8 @@ export class SubmitManualVerification {
       throw new Error('This alumni account is already active.');
     }
 
-    // If contactEmail was provided during manual verification, save it to profile so it displays in candidate details
-    if (contactEmail && contactEmail.trim()) {
+    // Only populate missing profile email (never overwrite an existing email from unauthenticated input)
+    if (!profile.email && contactEmail && contactEmail.trim()) {
       await prisma.alumniProfile.update({
         where: { id: profile.id },
         data: { email: contactEmail.trim() },
@@ -94,12 +94,16 @@ export class SubmitManualVerification {
       });
     }
 
-    // 2. Send Instant Email Notification to Registrar
+    // 2. Send Instant Email Notification to Registrar (with sanitized HTML fields)
     if (this.emailService) {
+      const safeName = sanitizeHtml(fullName || profile.fullName);
+      const safeStudentId = sanitizeHtml(studentId);
+      const safeDocType = sanitizeHtml(documentType || 'Manual Upload');
+      const safeContactEmail = sanitizeHtml(contactEmail || 'N/A');
       try {
         await this.emailService.sendMail({
           to: 'REGISTRAR',
-          subject: `[ASTU Registrar Alert] New Manual Verification Submitted - ${fullName || profile.fullName} (${studentId})`,
+          subject: `[ASTU Registrar Alert] New Manual Verification Submitted - ${studentId}`,
           text: `Alumni ${fullName || profile.fullName} (${studentId}) has submitted manual verification documents. Please log into the Registrar Portal to review and approve.`,
           html: `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px; color: #1e293b;">
@@ -112,19 +116,19 @@ export class SubmitManualVerification {
                 <table style="width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px;">
                   <tr style="border-bottom: 1px solid #f1f5f9;">
                     <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Alumnus Name:</td>
-                    <td style="padding: 8px 0; font-weight: bold; color: #0f172a;">${fullName || profile.fullName}</td>
+                    <td style="padding: 8px 0; font-weight: bold; color: #0f172a;">${safeName}</td>
                   </tr>
                   <tr style="border-bottom: 1px solid #f1f5f9;">
                     <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Student ID:</td>
-                    <td style="padding: 8px 0; font-weight: bold; color: #003580;">${studentId}</td>
+                    <td style="padding: 8px 0; font-weight: bold; color: #003580;">${safeStudentId}</td>
                   </tr>
                   <tr style="border-bottom: 1px solid #f1f5f9;">
                     <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Document Type:</td>
-                    <td style="padding: 8px 0;">${documentType || 'Manual Upload'}</td>
+                    <td style="padding: 8px 0;">${safeDocType}</td>
                   </tr>
                   <tr style="border-bottom: 1px solid #f1f5f9;">
                     <td style="padding: 8px 0; font-weight: bold; color: #64748b;">Contact Email:</td>
-                    <td style="padding: 8px 0;">${contactEmail || 'N/A'}</td>
+                    <td style="padding: 8px 0;">${safeContactEmail}</td>
                   </tr>
                 </table>
                 <div style="margin-top: 25px; text-align: center;">
