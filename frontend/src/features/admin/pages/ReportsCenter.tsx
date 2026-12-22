@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { escapeHtml } from '../../../utils/security';
 import { createPortal } from 'react-dom';
 import {
@@ -160,16 +160,20 @@ export default function ReportsCenter() {
   const [showBuildModal, setShowBuildModal] = useState(false);
   const [selectedReportType, setSelectedReportType] = useState('Employment Rate Reports');
   const [selectedDepartment, setSelectedDepartment] = useState('ALL');
+  const [selectedSurvey, setSelectedSurvey] = useState('ALL');
   const [selectedTimeframe, setSelectedTimeframe] = useState('Monthly');
   const [selectedFormat, setSelectedFormat] = useState<'PDF' | 'CSV' | 'JSON'>('PDF');
   const [isBuildingReport, setIsBuildingReport] = useState(false);
   const [departmentsList, setDepartmentsList] = useState<Array<{ id: string; name: string }>>([]);
+  const [surveysList, setSurveysList] = useState<Array<{ id: string; title: string }>>([]);
 
   const filteredReports = useMemo(() => reports.filter((report) => report.area === area), [area]);
 
-  const fetchMetrics = async () => {
+  const fetchMetrics = useCallback(async (surveyIdOverride?: string) => {
+    const activeSurveyId = surveyIdOverride ?? selectedSurvey;
     try {
-      const res = await adminService.getReportsMetrics();
+      setMetricsLoading(true);
+      const res = await adminService.getReportsMetrics(activeSurveyId);
       if (res.ok && res.data) {
         setMetrics({
           employmentRate: res.data.employmentRate,
@@ -182,16 +186,24 @@ export default function ReportsCenter() {
     } finally {
       setMetricsLoading(false);
     }
-  };
+  }, [selectedSurvey]);
 
   useEffect(() => {
-    fetchMetrics();
     adminService.getDepartments().then((res) => {
       if (res.ok && res.data?.departments) {
         setDepartmentsList(res.data.departments);
       }
     });
+    adminService.getSurveyTemplates().then((res) => {
+      if (res.ok && Array.isArray(res.data)) {
+        setSurveysList(res.data.map((s: any) => ({ id: s.id, title: s.title || 'Untitled Survey' })));
+      }
+    });
   }, []);
+
+  useEffect(() => {
+    fetchMetrics(selectedSurvey);
+  }, [selectedSurvey, fetchMetrics]);
 
   useEffect(() => {
     if (showBuildModal) {
@@ -224,15 +236,17 @@ export default function ReportsCenter() {
       const res = await adminService.getReportData({
         reportType: report.title,
         timeframe: report.cadence,
+        ...(selectedSurvey !== 'ALL' ? { surveyId: selectedSurvey } : {}),
       });
 
       if (res.ok && res.data) {
         generateAndDownloadReport(res.data, 'PDF', targetWin);
 
+        const surveyName = surveysList.find((s) => s.id === selectedSurvey)?.title;
         await adminService.recordReportExport({
           reportTitle: report.title,
           format: 'PDF',
-          scope: report.owner,
+          scope: surveyName ? `${report.owner} (${surveyName})` : report.owner,
         });
 
         toast.success(`Generated official PDF report for "${report.title}"!`, { id: toastId });
@@ -276,16 +290,18 @@ export default function ReportsCenter() {
         reportType: selectedReportType,
         departmentId: selectedDepartment,
         timeframe: selectedTimeframe,
+        ...(selectedSurvey !== 'ALL' ? { surveyId: selectedSurvey } : {}),
       });
 
       if (res.ok && res.data) {
         generateAndDownloadReport(res.data, selectedFormat, targetWin);
 
         const deptName = departmentsList.find((d) => d.id === selectedDepartment)?.name || 'All Departments';
+        const surveyName = surveysList.find((s) => s.id === selectedSurvey)?.title;
         await adminService.recordReportExport({
           reportTitle: selectedReportType,
           format: selectedFormat,
-          scope: `Custom Builder (${deptName})`,
+          scope: surveyName ? `Custom Builder (${deptName} · ${surveyName})` : `Custom Builder (${deptName})`,
         });
 
         toast.success(`Custom ${selectedFormat} report generated & official audit logged!`, { id: toastId });
@@ -312,7 +328,7 @@ export default function ReportsCenter() {
         actions={
           <div className="flex items-center gap-2">
             <button
-              onClick={fetchMetrics}
+              onClick={() => fetchMetrics()}
               className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors shadow-xs"
               title="Refresh Metrics"
             >
@@ -393,13 +409,30 @@ export default function ReportsCenter() {
               </p>
             </div>
 
-            <button
-              onClick={() => setShowBuildModal(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#003580] hover:bg-[#002866] px-4 py-2.5 text-xs font-extrabold text-white shadow-md transition-all shrink-0 hover:scale-[1.01]"
-            >
-              <LineChart className="h-4 w-4" />
-              <span>Build Report</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Survey:</span>
+                <select
+                  value={selectedSurvey}
+                  onChange={(e) => setSelectedSurvey(e.target.value)}
+                  className="bg-transparent text-xs font-extrabold text-slate-800 outline-none cursor-pointer max-w-[210px] truncate"
+                >
+                  <option value="ALL">All Surveys (System Wide)</option>
+                  {surveysList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                onClick={() => setShowBuildModal(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#003580] hover:bg-[#002866] px-4 py-2.5 text-xs font-extrabold text-white shadow-md transition-all shrink-0 hover:scale-[1.01]"
+              >
+                <LineChart className="h-4 w-4" />
+                <span>Build Report</span>
+              </button>
+            </div>
           </div>
 
           {/* Cards */}
@@ -536,6 +569,24 @@ export default function ReportsCenter() {
                       <option value="Annual">Annual Quality Accreditation</option>
                     </select>
                   </div>
+                </div>
+
+                <div>
+                  <label className="font-extrabold text-slate-700 uppercase tracking-wider block mb-1.5">
+                    Survey / Tracer Wave Filter
+                  </label>
+                  <select
+                    value={selectedSurvey}
+                    onChange={(e) => setSelectedSurvey(e.target.value)}
+                    className="w-full text-xs p-3 rounded-xl border border-slate-200 bg-white font-bold text-slate-800 focus:border-[#003580] focus:outline-none"
+                  >
+                    <option value="ALL">All Surveys (All Database Records)</option>
+                    {surveysList.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>

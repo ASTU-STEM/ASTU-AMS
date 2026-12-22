@@ -1071,7 +1071,10 @@ export class AdminController {
   // --- Institutional Reports Center ---
   async getReportsMetrics(req: Request, res: Response) {
     try {
-      const result = await manageReportsUseCase.getReportsMetrics();
+      const { surveyId } = req.query;
+      const result = await manageReportsUseCase.getReportsMetrics(
+        surveyId ? String(surveyId) : undefined
+      );
       res.json({ success: true, data: result });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
@@ -1080,11 +1083,12 @@ export class AdminController {
 
   async getReportData(req: Request, res: Response) {
     try {
-      const { reportType, departmentId, timeframe } = req.query;
+      const { reportType, departmentId, timeframe, surveyId } = req.query;
       const result = await manageReportsUseCase.getReportData(
         String(reportType || 'Employment Rate Reports'),
         departmentId ? String(departmentId) : undefined,
-        timeframe ? String(timeframe) : undefined
+        timeframe ? String(timeframe) : undefined,
+        surveyId ? String(surveyId) : undefined
       );
       res.json({ success: true, data: result });
     } catch (error: any) {

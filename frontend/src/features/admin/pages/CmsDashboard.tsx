@@ -720,8 +720,12 @@ export default function CmsDashboard() {
             </div>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">{metrics.registeredAlumniFormatted}</span>
-            <span className="text-[11px] font-bold text-emerald-600">+12% YoY</span>
+            <span className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+              {metrics.verifiedAlumniFormatted ?? metrics.verifiedAlumni?.toLocaleString() ?? metrics.registeredAlumniFormatted}
+            </span>
+            <span className="text-[11px] font-bold text-emerald-600">
+              {metrics.registeredAlumni.toLocaleString()} total profiles
+            </span>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">Across {metrics.fieldsOfStudy} specialized faculties</p>
         </div>

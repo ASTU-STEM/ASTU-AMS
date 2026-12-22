@@ -187,6 +187,7 @@ class FakePrisma {
     findMany: async ({ where, skip, take }: any = {}) => {
       const store = readDevDb();
       let profiles = [...(store.alumniProfiles || [])];
+      if (where?.id?.in && Array.isArray(where.id.in)) profiles = profiles.filter((a: any) => where.id.in.includes(a.id));
       if (where?.departmentId) profiles = profiles.filter((a: any) => a.departmentId === where.departmentId);
       if (where?.graduationYear) profiles = profiles.filter((a: any) => Number(a.graduationYear) === Number(where.graduationYear));
       if (where?.cgpa?.gte) profiles = profiles.filter((a: any) => Number(a.cgpa) >= Number(where.cgpa.gte));
@@ -207,7 +208,9 @@ class FakePrisma {
     count: async ({ where }: any = {}) => {
       const store = readDevDb();
       let profiles = store.alumniProfiles || [];
+      if (where?.id?.in && Array.isArray(where.id.in)) profiles = profiles.filter((a: any) => where.id.in.includes(a.id));
       if (where?.departmentId) profiles = profiles.filter((a: any) => a.departmentId === where.departmentId);
+      if (where?.graduationYear) profiles = profiles.filter((a: any) => Number(a.graduationYear) === Number(where.graduationYear));
       if (where?.isVerified !== undefined) profiles = profiles.filter((a: any) => Boolean(a.isVerified) === Boolean(where.isVerified));
       if (where?.employmentStatus) {
         if (typeof where.employmentStatus === 'string') profiles = profiles.filter((a: any) => a.employmentStatus === where.employmentStatus);
@@ -347,7 +350,7 @@ class FakePrisma {
       if (where?.name) return depts.find((d: any) => d.name.toLowerCase() === where.name.toLowerCase()) || null;
       return null;
     },
-    findMany: async ({ orderBy }: any = {}) => {
+    findMany: async ({ include }: any = {}) => {
       const store = readDevDb();
       let depts = store.departments || [];
       if (depts.length === 0) {
@@ -363,7 +366,26 @@ class FakePrisma {
         store.departments = depts;
         writeDevDb(store);
       }
-      return [...depts];
+      if (!include) return [...depts];
+      const profiles = store.alumniProfiles || [];
+      const heads = store.departmentHeadProfiles || [];
+      const users = store.users || [];
+      return depts.map((d: any) => ({
+        ...d,
+        ...(include._count ? {
+          _count: {
+            alumniProfiles: profiles.filter((p: any) => p.departmentId === d.id).length,
+          },
+        } : {}),
+        ...(include.departmentHeadProfiles ? {
+          departmentHeadProfiles: heads
+            .filter((h: any) => h.departmentId === d.id)
+            .map((h: any) => ({
+              ...h,
+              user: users.find((u: any) => u.id === h.userId) ? { email: users.find((u: any) => u.id === h.userId).email } : null,
+            })),
+        } : {}),
+      }));
     },
     count: async () => {
       const store = readDevDb();

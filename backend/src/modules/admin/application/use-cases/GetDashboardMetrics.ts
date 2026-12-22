@@ -498,6 +498,10 @@ export class GetDashboardMetrics {
     const result = {
       kpis: {
         totalAlumni,
+        alumniProfilesCount,
+        alumniUsersCount,
+        verifiedAlumni,
+        pendingAlumni,
         totalEmployers,
         surveyCompletion: `${surveyCompletionRate}%`,
         activeJobs

@@ -8,7 +8,8 @@ export class GetAnalyticsReport {
   async execute(filters?: AnalyticsFilterParams): Promise<AnalyticsReport> {
     const yearKey = filters?.academicYear || 'all';
     const deptKey = filters?.department || 'all';
-    const cacheKey = `analytics:dashboard:${yearKey}:${deptKey}`;
+    const surveyKey = filters?.surveyId || 'all';
+    const cacheKey = `analytics:dashboard:${yearKey}:${deptKey}:${surveyKey}`;
 
     await AnalyticsCacheService.clear(cacheKey).catch(() => {});
 

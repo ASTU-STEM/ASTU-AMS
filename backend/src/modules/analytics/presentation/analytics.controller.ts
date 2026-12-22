@@ -36,12 +36,17 @@ async function resolveScopedDepartment(req: any): Promise<string | undefined> {
 export class AnalyticsController {
   static async getDashboard(req: Request, res: Response, next: NextFunction) {
     try {
-      const { academicYear } = req.query;
+      const { academicYear, surveyId } = req.query;
+      const cleanSurveyId =
+        surveyId && String(surveyId) !== 'All' && String(surveyId) !== 'ALL'
+          ? String(surveyId)
+          : undefined;
       const scopedDept = await resolveScopedDepartment(req);
       const useCase = new GetAnalyticsReport(repo);
       const result = await useCase.execute({
         academicYear: academicYear as string,
         department: scopedDept,
+        surveyId: cleanSurveyId,
       });
       return sendSuccess(res, 'Consolidated dashboard analytics retrieved successfully.', result);
     } catch (err) { next(err); }

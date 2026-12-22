@@ -1,4 +1,4 @@
-import { IAnalyticsRepository } from '../../application/ports/IAnalyticsRepository';
+import { IAnalyticsRepository, AnalyticsFilterParams } from '../../application/ports/IAnalyticsRepository';
 import { 
   EmploymentStats, 
   SkillGapStats, 
@@ -34,9 +34,21 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
     return isNaN(yr) ? null : yr;
   }
 
-  async getOverallEmploymentStats(filters?: { academicYear?: string; department?: string }): Promise<EmploymentStats> {
+  private async resolveSurveyRespondentIds(surveyId?: string): Promise<string[] | null> {
+    if (!surveyId || surveyId === 'All' || surveyId === 'ALL') return null;
+    const responses = await prisma.surveyResponse
+      .findMany({
+        where: { surveyId },
+        select: { alumniId: true },
+      })
+      .catch(() => []);
+    return Array.from(new Set(responses.map((r: any) => r.alumniId).filter(Boolean)));
+  }
+
+  async getOverallEmploymentStats(filters?: AnalyticsFilterParams): Promise<EmploymentStats> {
     const targetYear = this.parseGraduationYear(filters?.academicYear);
     const deptFilter = filters?.department && filters.department !== 'All' ? filters.department : null;
+    const respondentIds = await this.resolveSurveyRespondentIds(filters?.surveyId);
 
     const whereClause: any = {};
     if (targetYear !== null) whereClause.graduationYear = targetYear;
@@ -44,6 +56,9 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
       whereClause.department = {
         name: { contains: deptFilter, mode: 'insensitive' }
       };
+    }
+    if (respondentIds !== null) {
+      whereClause.id = { in: respondentIds };
     }
 
     const totalAlumni = await prisma.alumniProfile.count({ where: whereClause }).catch(() => 0);
@@ -1048,12 +1063,14 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
     );
   }
 
-  async getDepartmentMetrics(filters?: { academicYear?: string; department?: string }): Promise<DepartmentMetric[]> {
+  async getDepartmentMetrics(filters?: AnalyticsFilterParams): Promise<DepartmentMetric[]> {
     const targetYear = this.parseGraduationYear(filters?.academicYear);
     const deptFilter = filters?.department && filters.department !== 'All' ? filters.department : null;
+    const respondentIds = await this.resolveSurveyRespondentIds(filters?.surveyId);
 
     const profileWhere: any = {};
     if (targetYear !== null) profileWhere.graduationYear = targetYear;
+    if (respondentIds !== null) profileWhere.id = { in: respondentIds };
 
     const deptWhere: any = {};
     if (deptFilter) deptWhere.name = { contains: deptFilter, mode: 'insensitive' };
@@ -1446,7 +1463,7 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
     );
   }
 
-  async getDepartmentAnalytics(filters?: { academicYear?: string; department?: string }): Promise<DepartmentAnalytics> {
+  async getDepartmentAnalytics(filters?: AnalyticsFilterParams): Promise<DepartmentAnalytics> {
     const metrics = await this.getDepartmentMetrics(filters);
 
     const departmentRankings = [...metrics]
@@ -1457,7 +1474,9 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
       .sort((a, b) => b.averageSalary - a.averageSalary)
       .map(m => ({ code: m.departmentCode, averageSalary: m.averageSalary }));
 
+    const respondentIds = await this.resolveSurveyRespondentIds(filters?.surveyId);
     const alumniList = await prisma.alumniProfile.findMany({
+      where: respondentIds !== null ? { id: { in: respondentIds } } : undefined,
       include: { department: true }
     }).catch(() => []);
 
@@ -1493,7 +1512,7 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
     );
   }
 
-  async getCurriculumAnalytics(filters?: { academicYear?: string; department?: string }): Promise<CurriculumAnalytics> {
+  async getCurriculumAnalytics(filters?: AnalyticsFilterParams): Promise<CurriculumAnalytics> {
     const skillStats = await this.getSkillGapStats(filters);
     
     const skillGaps = [
@@ -1507,11 +1526,15 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
 
     const targetYear = this.parseGraduationYear(filters?.academicYear);
     const deptFilter = filters?.department && filters.department !== 'All' ? filters.department : null;
+    const respondentIds = await this.resolveSurveyRespondentIds(filters?.surveyId);
 
     const profileWhere: any = {};
     if (targetYear !== null) profileWhere.graduationYear = targetYear;
     if (deptFilter) {
       profileWhere.department = { name: { contains: deptFilter, mode: 'insensitive' } };
+    }
+    if (respondentIds !== null) {
+      profileWhere.id = { in: respondentIds };
     }
 
     const jobs = await prisma.job.findMany({ select: { skillsRequired: true } }).catch(() => []);
@@ -1557,9 +1580,13 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
       .map(([skill, count]) => ({ skill, count }))
       .sort((a, b) => b.count - a.count);
 
+    const answerWhere: any = { question: { questionText: { contains: 'relevant', mode: 'insensitive' } } };
+    if (filters?.surveyId && filters.surveyId !== 'All' && filters.surveyId !== 'ALL') {
+      answerWhere.response = { surveyId: filters.surveyId };
+    }
     const answers = await prisma.surveyAnswer.findMany({
       include: { question: true },
-      where: { question: { questionText: { contains: 'relevant', mode: 'insensitive' } } },
+      where: answerWhere,
     }).catch(() => []);
 
     let totalPoints = 0;
@@ -1597,9 +1624,10 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
     );
   }
 
-  async getTracerAnalytics(filters?: { academicYear?: string; department?: string }): Promise<TracerAnalytics> {
+  async getTracerAnalytics(filters?: AnalyticsFilterParams): Promise<TracerAnalytics> {
     const targetYear = this.parseGraduationYear(filters?.academicYear);
     const deptFilter = filters?.department && filters.department !== 'All' ? filters.department : null;
+    const surveyIdFilter = filters?.surveyId && filters.surveyId !== 'All' && filters.surveyId !== 'ALL' ? filters.surveyId : null;
 
     const profileWhere: any = {};
     if (targetYear !== null) profileWhere.graduationYear = targetYear;
@@ -1611,6 +1639,9 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
     if (targetYear !== null || deptFilter) {
       assignmentWhere.alumni = profileWhere;
     }
+    if (surveyIdFilter) {
+      assignmentWhere.surveyId = surveyIdFilter;
+    }
 
     const totalAssignments = await prisma.surveyAssignment.count({ where: assignmentWhere }).catch(() => 0);
     const completedAssignments = await prisma.surveyAssignment.count({
@@ -1618,9 +1649,12 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
     }).catch(() => 0);
 
     const totalAlumni = await prisma.alumniProfile.count({ where: profileWhere }).catch(() => 0);
+    const responseGroupWhere: any = {};
+    if (targetYear !== null || deptFilter) responseGroupWhere.alumni = profileWhere;
+    if (surveyIdFilter) responseGroupWhere.surveyId = surveyIdFilter;
     const distinctParticipants = await prisma.surveyResponse.groupBy({
       by: ['alumniId'],
-      where: targetYear !== null || deptFilter ? { alumni: profileWhere } : undefined,
+      where: Object.keys(responseGroupWhere).length > 0 ? responseGroupWhere : undefined,
     }).catch(() => []);
 
     const surveyCompletionRate = totalAssignments > 0 ? Math.round((completedAssignments / totalAssignments) * 1000) / 10 : 0;
@@ -1633,7 +1667,10 @@ export class PrismaAnalyticsRepository implements IAnalyticsRepository {
 
     const profiles = await prisma.alumniProfile.findMany({
       where: profileWhere,
-      include: { experiences: true, surveyResponses: true },
+      include: {
+        experiences: true,
+        surveyResponses: surveyIdFilter ? { where: { surveyId: surveyIdFilter } } : true,
+      },
     }).catch(() => []);
     let totalScore = 0;
     for (const p of profiles) {

@@ -10,7 +10,7 @@ export class ManageDepartments {
         },
         departmentHeadProfiles: {
           include: {
-            user: true,
+            user: { select: { email: true } },
           },
         },
       },
@@ -27,7 +27,7 @@ export class ManageDepartments {
         id: d.id,
         name: d.name,
         code: d.code,
-        alumniCount: d._count.alumniProfiles,
+        alumniCount: d._count?.alumniProfiles ?? 0,
         contactEmail: headUser?.email || `${d.code.toLowerCase()}.dept@astu.edu.et`,
         headName: headUser?.email ? headUser.email.split('@')[0] : null,
         createdAt: d.createdAt,
@@ -153,7 +153,7 @@ export class ManageDepartments {
         },
         departmentHeadProfiles: {
           include: {
-            user: true,
+            user: { select: { email: true } },
           },
         },
       },

@@ -1378,7 +1378,7 @@ export default function UserManagement() {
       else if (activePortalTab === 'DEPARTMENT') matchRole = user.role === 'Department Head' || user.role === 'DepartmentHead' || user.role === 'Faculty';
       else if (activePortalTab === 'EMPLOYER') matchRole = user.role === 'Employer';
       else if (activePortalTab === 'CMS') matchRole = user.role === 'CMS Manager';
-      else if (activePortalTab === 'ADMIN') matchRole = user.role === 'SuperAdmin' || user.role === 'Admin';
+      else if (activePortalTab === 'ADMIN') matchRole = user.role === 'Super Admin' || user.role === 'SuperAdmin' || user.role === 'Admin';
       else if (exportFilters.role !== 'All Roles') matchRole = user.role === exportFilters.role;
 
       const matchStatus = exportFilters.status === 'All' || user.status === exportFilters.status;
@@ -1406,7 +1406,7 @@ export default function UserManagement() {
 
       let matchSource = true;
       if (exportFilters.source !== 'All') {
-        if (exportFilters.source === 'Admin') matchSource = user.role === 'Admin' || user.role === 'SuperAdmin' || !user.studentId;
+        if (exportFilters.source === 'Admin') matchSource = user.role === 'Admin' || user.role === 'Super Admin' || user.role === 'SuperAdmin' || !user.studentId;
         else if (exportFilters.source === 'SelfReg') matchSource = user.role === 'Alumni';
         else if (exportFilters.source === 'SIS') matchSource = !!(user.studentId && user.studentId.startsWith('ASTU'));
       }
@@ -1423,7 +1423,7 @@ export default function UserManagement() {
       DepartmentHead: allExportUsers.filter(u => u.role === 'Department Head' || u.role === 'DepartmentHead' || u.role === 'Faculty').length,
       Employer: allExportUsers.filter(u => u.role === 'Employer').length,
       CmsManager: allExportUsers.filter(u => u.role === 'CMS Manager').length,
-      SuperAdmin: allExportUsers.filter(u => u.role === 'Admin' || u.role === 'SuperAdmin').length,
+      SuperAdmin: allExportUsers.filter(u => u.role === 'Admin' || u.role === 'Super Admin' || u.role === 'SuperAdmin').length,
     };
   }, [allExportUsers]);
 
@@ -1433,7 +1433,8 @@ export default function UserManagement() {
       if (u.role === 'Registrar' || u.role === 'RegistrarStaff') return 'Registrar & SIS Hub';
       if (u.role === 'Department Head' || u.role === 'DepartmentHead' || u.role === 'Faculty') return 'Department & Faculty Portal';
       if (u.role === 'Employer') return 'Employer & Corporate Network';
-      if (u.role === 'SuperAdmin' || u.role === 'Admin') return 'Super Admin Control Center';
+      if (u.role === 'CMS Manager') return 'Alumni Office CMS Portal';
+      if (u.role === 'Super Admin' || u.role === 'SuperAdmin' || u.role === 'Admin') return 'Super Admin Control Center';
       return 'ASTU System Directory';
     }
     if (colKey === 'verificationStatus') {
@@ -1443,7 +1444,7 @@ export default function UserManagement() {
       if (u.role === 'Employer') return u.department || 'Corporate Partner Firm';
       if (u.role === 'Registrar' || u.role === 'RegistrarStaff') return 'ASTU Registrar Office';
       if (u.role === 'Department Head' || u.role === 'DepartmentHead' || u.role === 'Faculty') return u.department || 'Academic Faculty';
-      if (u.role === 'SuperAdmin' || u.role === 'Admin') return 'ASTU System Control Office';
+      if (u.role === 'Super Admin' || u.role === 'SuperAdmin' || u.role === 'Admin') return 'ASTU System Control Office';
       return u.department || 'ASTU University';
     }
     if (colKey === 'industry') {
@@ -1454,7 +1455,7 @@ export default function UserManagement() {
       return 'System Administration';
     }
     if (colKey === 'securityLevel') {
-      if (u.role === 'SuperAdmin' || u.role === 'Admin') return 'Super Administrator (Level 5)';
+      if (u.role === 'Super Admin' || u.role === 'SuperAdmin' || u.role === 'Admin') return 'Super Administrator (Level 5)';
       if (u.role === 'Registrar' || u.role === 'RegistrarStaff') return 'Registrar Officer (Level 4)';
       if (u.role === 'Department Head' || u.role === 'DepartmentHead') return 'Department Chair (Level 3)';
       if (u.role === 'Employer') return 'Corporate Recruiter (Level 2)';
@@ -4590,7 +4591,7 @@ export default function UserManagement() {
                       <div className="p-3.5 rounded-xl bg-white border border-slate-200/70 space-y-1 shadow-2xs">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Security Clearance Level</span>
                         <p className="text-xs font-bold text-emerald-700">
-                          {activeUser.role === 'Admin' || activeUser.role === 'SuperAdmin' ? 'Super Admin Level 5' : 'Level 3 Senior Privilege'}
+                          {activeUser.role === 'Admin' || activeUser.role === 'Super Admin' || activeUser.role === 'SuperAdmin' ? 'Super Admin Level 5' : 'Level 3 Senior Privilege'}
                         </p>
                       </div>
 
@@ -4704,7 +4705,7 @@ export default function UserManagement() {
                       <div className="p-3.5 rounded-xl bg-white border border-slate-200/70 space-y-1 shadow-2xs">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Security Clearance Level</span>
                         <p className="text-xs font-bold text-emerald-700">
-                          {activeUser.role === 'Admin' || activeUser.role === 'SuperAdmin' ? 'Super Admin Level 5' : 'Level 3 Senior Privilege'}
+                          {activeUser.role === 'Admin' || activeUser.role === 'Super Admin' || activeUser.role === 'SuperAdmin' ? 'Super Admin Level 5' : 'Level 3 Senior Privilege'}
                         </p>
                       </div>
 
@@ -5130,7 +5131,7 @@ export default function UserManagement() {
                               else if (val === 'Department Head' || val === 'DepartmentHead') setActivePortalTab('DEPARTMENT');
                               else if (val === 'Employer') setActivePortalTab('EMPLOYER');
                               else if (val === 'CMS Manager') setActivePortalTab('CMS');
-                              else if (val === 'Admin' || val === 'SuperAdmin') setActivePortalTab('ADMIN');
+                              else if (val === 'Admin' || val === 'Super Admin' || val === 'SuperAdmin') setActivePortalTab('ADMIN');
                             }}
                             className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#003580]"
                           >

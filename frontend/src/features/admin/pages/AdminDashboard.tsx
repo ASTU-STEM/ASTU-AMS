@@ -214,7 +214,9 @@ export default function AdminDashboard() {
     {
       label: 'Total Alumni',
       value: metrics?.kpis?.totalAlumni?.toString() || '0',
-      trend: 'From database',
+      trend: typeof metrics?.kpis?.alumniUsersCount === 'number'
+        ? `${metrics.kpis.verifiedAlumni ?? 0} verified · ${metrics.kpis.alumniUsersCount} accounts`
+        : 'From database',
       icon: GraduationCap,
       accent: '#003580',
       chip: 'success' as TrendTone,

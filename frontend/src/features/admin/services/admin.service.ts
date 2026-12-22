@@ -225,12 +225,22 @@ export const adminService = {
     }
   },
 
-  async getAnalyticsReport(params?: { academicYear?: string; department?: string }): Promise<ApiResult<any>> {
+  async getAnalyticsReport(params?: { academicYear?: string; department?: string; surveyId?: string }): Promise<ApiResult<any>> {
     try {
       const response = await apiClient.get<{ success: boolean; data: any }>('/analytics/report', { params });
       return { ok: true, data: response.data.data };
     } catch (error: any) {
       return { ok: false, errorCode: 'GET_ANALYTICS_ERROR', message: error.response?.data?.message || 'Failed to fetch analytics' };
+    }
+  },
+
+  async getSurveyTemplates(): Promise<ApiResult<Array<{ id: string; title: string; type?: string }>>> {
+    try {
+      const response = await apiClient.get<{ success: boolean; data: any }>('/surveys/templates');
+      const list = Array.isArray(response.data?.data) ? response.data.data : [];
+      return { ok: true, data: list };
+    } catch (error: any) {
+      return { ok: false, errorCode: 'GET_SURVEYS_ERROR', message: error.response?.data?.message || 'Failed to load surveys' };
     }
   },
 
@@ -587,16 +597,17 @@ export const adminService = {
   },
 
   // --- Institutional Reports Center ---
-  async getReportsMetrics(): Promise<ApiResult<any>> {
+  async getReportsMetrics(surveyId?: string): Promise<ApiResult<any>> {
     try {
-      const response = await apiClient.get<{ success: boolean; data: any }>('/admin/reports/metrics');
+      const params = surveyId && surveyId !== 'ALL' ? { surveyId } : undefined;
+      const response = await apiClient.get<{ success: boolean; data: any }>('/admin/reports/metrics', { params });
       return { ok: true, data: response.data.data };
     } catch (error: any) {
       return { ok: false, errorCode: 'GET_REPORT_METRICS_ERROR', message: error.response?.data?.message || 'Failed to fetch report metrics' };
     }
   },
 
-  async getReportData(params: { reportType: string; departmentId?: string; timeframe?: string }): Promise<ApiResult<any>> {
+  async getReportData(params: { reportType: string; departmentId?: string; timeframe?: string; surveyId?: string }): Promise<ApiResult<any>> {
     try {
       const response = await apiClient.get<{ success: boolean; data: any }>('/admin/reports/data', { params });
       return { ok: true, data: response.data.data };

@@ -273,6 +273,7 @@ function ChartCard({
 export interface AdvancedFilterState {
   academicYear: string;
   department: DepartmentFilter;
+  surveyId: string;
   degreeLevel: string;
   cgpaTier: string;
   employmentStatus: string;
@@ -287,6 +288,7 @@ export interface AdvancedFilterState {
 const DEFAULT_FILTERS: AdvancedFilterState = {
   academicYear: 'All Time',
   department: 'All',
+  surveyId: 'All',
   degreeLevel: 'All',
   cgpaTier: 'All',
   employmentStatus: 'All',
@@ -324,7 +326,7 @@ function AdvancedFiltersModal({
 
   const activeCount = Object.entries(draft).filter(([k, v]) => {
     if (k === 'academicYear') return v !== 'All Time';
-    if (k === 'department') return v !== 'All';
+    if (k === 'department' || k === 'surveyId') return v !== 'All';
     if (typeof v === 'boolean') return v === true;
     return v !== 'All';
   }).length;
@@ -1410,14 +1412,17 @@ export default function AnalyticsOverview() {
 
   const academicYear = filters.academicYear;
   const department = filters.department;
+  const surveyId = filters.surveyId;
 
   const setAcademicYear = (yr: string) => setFilters((prev) => ({ ...prev, academicYear: yr }));
   const setDepartment = (dept: DepartmentFilter) => setFilters((prev) => ({ ...prev, department: dept }));
+  const setSurveyId = (id: string) => setFilters((prev) => ({ ...prev, surveyId: id }));
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (filters.academicYear !== 'All Time') count++;
     if (filters.department !== 'All') count++;
+    if (filters.surveyId !== 'All') count++;
     if (filters.degreeLevel !== 'All') count++;
     if (filters.cgpaTier !== 'All') count++;
     if (filters.employmentStatus !== 'All') count++;
@@ -1436,24 +1441,31 @@ export default function AnalyticsOverview() {
 
   const [reportData, setReportData] = useState<any>(null);
   const [dbDepartments, setDbDepartments] = useState<string[]>([]);
+  const [dbSurveys, setDbSurveys] = useState<Array<{ id: string; title: string }>>([]);
 
-  // Fetch real database departments directly from Prisma via admin API
+  // Fetch real database departments and survey templates directly from Prisma via admin API
   React.useEffect(() => {
-    const fetchDbDepartments = async () => {
+    const fetchFilterOptions = async () => {
       try {
-        const res = await adminService.getDepartments();
-        if (res.ok) {
-          const list = Array.isArray(res.data) ? res.data : (res.data?.departments || []);
+        const [deptRes, surveyRes] = await Promise.all([
+          adminService.getDepartments(),
+          adminService.getSurveyTemplates(),
+        ]);
+        if (deptRes.ok) {
+          const list = Array.isArray(deptRes.data) ? deptRes.data : (deptRes.data?.departments || []);
           const names: string[] = list.map((d: any) => d.name || d.code).filter(Boolean);
           if (names.length > 0) {
             setDbDepartments((prev) => Array.from(new Set([...prev, ...names])));
           }
         }
+        if (surveyRes.ok && Array.isArray(surveyRes.data)) {
+          setDbSurveys(surveyRes.data.map((s: any) => ({ id: s.id, title: s.title || 'Untitled Survey' })));
+        }
       } catch (err) {
-        console.error('Failed to fetch DB departments:', err);
+        console.error('Failed to fetch DB filter options:', err);
       }
     };
-    fetchDbDepartments();
+    fetchFilterOptions();
   }, []);
 
   // Extract real departments from Prisma analytics report metrics
@@ -1471,14 +1483,18 @@ export default function AnalyticsOverview() {
   React.useEffect(() => {
     const fetchAnalytics = async () => {
       setIsLoading(true);
-      const result = await adminService.getAnalyticsReport({ academicYear, department });
+      const result = await adminService.getAnalyticsReport({
+        academicYear,
+        department,
+        ...(surveyId !== 'All' ? { surveyId } : {}),
+      });
       if (result.ok) {
         setReportData(result.data);
       }
       setIsLoading(false);
     };
     fetchAnalytics();
-  }, [academicYear, department]);
+  }, [academicYear, department, surveyId]);
 
   const hasBatchData = useMemo(() => {
     if (!reportData) return true;
@@ -2023,6 +2039,22 @@ export default function AnalyticsOverview() {
                 </select>
               </div>
 
+              {/* Survey Selector Pill */}
+              <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2 hover:bg-slate-100/70 hover:border-slate-300 transition-all">
+                <FileCheck className="h-4 w-4 text-blue-600 shrink-0" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Survey:</span>
+                <select
+                  value={surveyId}
+                  onChange={(e) => setSurveyId(e.target.value)}
+                  className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer pr-1 max-w-[200px] sm:max-w-[240px] truncate"
+                >
+                  <option value="All">All Surveys (All DB Data)</option>
+                  {dbSurveys.map((srv) => (
+                    <option key={srv.id} value={srv.id}>{srv.title}</option>
+                  ))}
+                </select>
+              </div>
+
               {/* Advanced Filter Matrix Button */}
               <button
                 type="button"
@@ -2205,6 +2237,13 @@ export default function AnalyticsOverview() {
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-blue-200/80 font-bold text-blue-900 shadow-2xs">
                 Dept: {filters.department}
                 <button onClick={() => setDepartment('All')} className="hover:text-rose-600 cursor-pointer"><X className="w-3 h-3" /></button>
+              </span>
+            )}
+
+            {filters.surveyId !== 'All' && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-blue-200/80 font-bold text-blue-900 shadow-2xs">
+                Survey: {dbSurveys.find((s) => s.id === filters.surveyId)?.title || filters.surveyId}
+                <button onClick={() => setSurveyId('All')} className="hover:text-rose-600 cursor-pointer"><X className="w-3 h-3" /></button>
               </span>
             )}
 

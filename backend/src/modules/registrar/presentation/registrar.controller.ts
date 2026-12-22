@@ -404,7 +404,17 @@ export class RegistrarController {
   static async getSisRecords(req: Request, res: Response, next: NextFunction) {
     try {
       const records = await prisma.registrarStudent.findMany({
-        orderBy: { importedAt: 'desc' }
+        orderBy: { importedAt: 'desc' },
+        include: {
+          alumniProfile: {
+            select: {
+              id: true,
+              isVerified: true,
+              status: true,
+              studentId: true,
+            }
+          }
+        }
       });
       return sendSuccess(res, 'Fetched SIS records.', records);
     } catch (err: any) {

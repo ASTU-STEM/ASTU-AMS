@@ -572,5 +572,31 @@ describe('ASTU-AMS Security Hardening & Regression Suite', () => {
       expect(cmsRes.status).toBe(200);
       expect(ictOpRes.status).toBe(200);
     });
+
+    it('allows ALUMNI_OFFICE access to surveys, analytics, and reports while still blocking admin-only user/system routes', async () => {
+      const alumniOfficeToken = generateAccessToken({
+        userId: 'user-cms-1',
+        email: 'alumnioffice@astu.edu.et',
+        role: Role.ALUMNI_OFFICE,
+      });
+
+      const [surveysRes, analyticsRes, reportsRes, deptsRes] = await Promise.all([
+        request(app).get('/api/surveys/templates').set('Authorization', `Bearer ${alumniOfficeToken}`),
+        request(app).get('/api/analytics/report').set('Authorization', `Bearer ${alumniOfficeToken}`),
+        request(app).get('/api/admin/reports/metrics').set('Authorization', `Bearer ${alumniOfficeToken}`),
+        request(app).get('/api/admin/departments').set('Authorization', `Bearer ${alumniOfficeToken}`),
+      ]);
+      expect(surveysRes.status).toBe(200);
+      expect(analyticsRes.status).toBe(200);
+      expect(reportsRes.status).toBe(200);
+      expect(deptsRes.status).toBe(200);
+
+      const [usersDenied, settingsDenied] = await Promise.all([
+        request(app).get('/api/admin/users').set('Authorization', `Bearer ${alumniOfficeToken}`),
+        request(app).get('/api/admin/settings').set('Authorization', `Bearer ${alumniOfficeToken}`),
+      ]);
+      expect(usersDenied.status).toBe(403);
+      expect(settingsDenied.status).toBe(403);
+    });
   });
 });

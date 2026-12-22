@@ -4,6 +4,8 @@ import api from './api';
 export interface PublicMetrics {
   registeredAlumni: number;
   registeredAlumniFormatted: string;
+  verifiedAlumni?: number;
+  verifiedAlumniFormatted?: string;
   fieldsOfStudy: number;
   fieldsOfStudyFormatted: string;
   corporatePartners: number;
@@ -24,6 +26,8 @@ export interface PublicMetrics {
 const DEFAULT_METRICS: PublicMetrics = {
   registeredAlumni: 1238,
   registeredAlumniFormatted: '1,238+',
+  verifiedAlumni: 1238,
+  verifiedAlumniFormatted: '1,238',
   fieldsOfStudy: 5,
   fieldsOfStudyFormatted: '5 Major Areas',
   corporatePartners: 500,

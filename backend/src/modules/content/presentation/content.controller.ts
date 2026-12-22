@@ -200,6 +200,7 @@ export const getPublicMetricsController = async (_req: Request, res: Response, n
     // Concurrently fetch real, live counts from database
     const [
       alumniCount,
+      verifiedAlumniCount,
       employedAlumniCount,
       departmentCount,
       employerCount,
@@ -209,6 +210,7 @@ export const getPublicMetricsController = async (_req: Request, res: Response, n
       verifRequestsCount,
     ] = await Promise.all([
       prisma.alumniProfile.count().catch(() => 0),
+      prisma.alumniProfile.count({ where: { isVerified: true } }).catch(() => 0),
       prisma.alumniProfile.count({
         where: { employmentStatus: { in: ['EMPLOYED', 'SELF_EMPLOYED'] } },
       }).catch(() => 0),
@@ -229,6 +231,8 @@ export const getPublicMetricsController = async (_req: Request, res: Response, n
       data: {
         registeredAlumni: alumniCount,
         registeredAlumniFormatted: `${alumniCount.toLocaleString()}+`,
+        verifiedAlumni: verifiedAlumniCount,
+        verifiedAlumniFormatted: verifiedAlumniCount.toLocaleString(),
         fieldsOfStudy: departmentCount || 5,
         fieldsOfStudyFormatted: `${departmentCount || 5} Major Areas`,
         corporatePartners: employerCount,

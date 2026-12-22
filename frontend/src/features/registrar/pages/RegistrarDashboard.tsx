@@ -28,6 +28,49 @@ import SurveyManagement from '../../surveys/components/SurveyManagement';
 import { AnalyticsChart } from '../../../components/AnalyticsChart';
 import { ActivityTimeline, ActivityEntry } from '../../../components/ActivityTimeline';
 
+/** Merge SIS master records and AlumniProfile records without case/whitespace duplicates. */
+const mergeGraduateRecords = (sisGrads: any[], allAlumni: any[]) => {
+  const sisGradsMap = new Map<string, any>();
+  if (Array.isArray(sisGrads)) {
+    sisGrads.forEach((g: any) => {
+      const key = String(g.studentId || g.id).trim().toUpperCase();
+      sisGradsMap.set(key, {
+        id: g.id,
+        studentId: g.studentId,
+        fullName: g.fullName,
+        email: g.email || 'N/A',
+        department: g.department,
+        graduationYear: String(g.graduationYear || '2024'),
+        cgpa: String(g.cgpa || '0.00'),
+        identityVerified: Boolean(g.alumniProfile?.isVerified ?? false),
+        status: g.alumniProfile?.status === 'ACTIVE' ? 'Active' : 'Inactive',
+        createdAt: g.importedAt || g.createdAt || new Date().toISOString()
+      });
+    });
+  }
+
+  const registeredAlumniMap = new Map<string, any>();
+  if (Array.isArray(allAlumni)) {
+    allAlumni.forEach((a: any) => {
+      const key = String(a.studentId || a.id).trim().toUpperCase();
+      registeredAlumniMap.set(key, {
+        id: a.id,
+        studentId: a.studentId || 'N/A',
+        fullName: a.fullName,
+        email: a.email || a.user?.email || 'N/A',
+        department: a.department?.name || a.department || 'Software Engineering',
+        graduationYear: String(a.graduationYear || '2024'),
+        cgpa: String(a.cgpa || '0.00'),
+        identityVerified: Boolean(a.isVerified),
+        status: a.status === 'ACTIVE' ? 'Active' : 'Inactive',
+        createdAt: a.createdAt || a.user?.createdAt || new Date().toISOString()
+      });
+    });
+  }
+
+  return Array.from(new Map([...sisGradsMap, ...registeredAlumniMap]).values());
+};
+
 const RegistrarDashboard = () => {
    const navigate = useNavigate();
    const { user, logout } = useAuth();
@@ -123,44 +166,10 @@ const RegistrarDashboard = () => {
           });
         }
 
-        const registeredAlumniMap = new Map();
-        if (allAlumniResult.status === 'fulfilled' && Array.isArray(allAlumniResult.value)) {
-          allAlumniResult.value.forEach((a: any) => {
-            registeredAlumniMap.set(a.studentId || a.id, {
-              id: a.id,
-              studentId: a.studentId || 'N/A',
-              fullName: a.fullName,
-              email: a.email || a.user?.email || 'N/A',
-              department: a.department?.name || a.department || 'Software Engineering',
-              graduationYear: String(a.graduationYear || '2024'),
-              cgpa: String(a.cgpa || '0.00'),
-              identityVerified: Boolean(a.isVerified),
-              status: a.status === 'ACTIVE' ? 'Active' : 'Inactive',
-              createdAt: a.createdAt || a.user?.createdAt || new Date().toISOString()
-            });
-          });
-        }
-
-        const sisGradsMap = new Map();
-        if (gradsResult.status === 'fulfilled' && Array.isArray(gradsResult.value)) {
-          gradsResult.value.forEach((g: any) => {
-            sisGradsMap.set(g.studentId || g.id, {
-              id: g.id,
-              studentId: g.studentId,
-              fullName: g.fullName,
-              email: g.email || 'N/A',
-              department: g.department,
-              graduationYear: String(g.graduationYear || '2024'),
-              cgpa: String(g.cgpa || '0.00'),
-              identityVerified: Boolean(g.alumniProfile?.isVerified ?? true),
-              status: g.alumniProfile?.status === 'ACTIVE' ? 'Active' : 'Active',
-              createdAt: g.importedAt || g.createdAt || new Date().toISOString()
-            });
-          });
-        }
-
-        // Combine all unique records (Registered Alumni + SIS Master)
-        const combinedGrads = Array.from(new Map([...sisGradsMap, ...registeredAlumniMap]).values());
+        const combinedGrads = mergeGraduateRecords(
+          gradsResult.status === 'fulfilled' ? gradsResult.value : [],
+          allAlumniResult.status === 'fulfilled' ? allAlumniResult.value : []
+        );
         setGraduates(combinedGrads);
         if (verifsResult.status === 'fulfilled' && Array.isArray(verifsResult.value)) {
           const mappedVerifs = verifsResult.value.map((v: any) => ({
@@ -530,15 +539,21 @@ const RegistrarDashboard = () => {
   ];
 
   // Callbacks
+  const refreshGraduatesState = async () => {
+    const { registrarService } = await import('../services/registrar.service');
+    const [sisGrads, allAlumni] = await Promise.all([
+      registrarService.getGraduates(),
+      registrarService.getAllRegisteredAlumni(),
+    ]);
+    setGraduates(mergeGraduateRecords(sisGrads, allAlumni));
+  };
+
   const handleAddGraduate = async (newGradDetails: any) => {
     try {
       const { registrarService } = await import('../services/registrar.service');
       await registrarService.createSisRecord(newGradDetails);
       toast.success('Graduate profile added to SIS database!');
-      const updatedGrads = await registrarService.getGraduates();
-      if (Array.isArray(updatedGrads)) {
-        setGraduates(updatedGrads);
-      }
+      await refreshGraduatesState();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || 'Failed to add graduate record');
     }
@@ -563,9 +578,7 @@ const RegistrarDashboard = () => {
       const { registrarService } = await import('../services/registrar.service');
       await registrarService.importBatch(records);
       toast.success('Batch imported successfully!');
-      // Refetch
-      const grads = await registrarService.getGraduates();
-      setGraduates(grads);
+      await refreshGraduatesState();
     } catch (err) {
       toast.error('Failed to import batch');
     }

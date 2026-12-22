@@ -11,6 +11,7 @@ import {
 export interface AnalyticsFilterParams {
   academicYear?: string;
   department?: string;
+  surveyId?: string;
 }
 
 export interface IAnalyticsRepository {

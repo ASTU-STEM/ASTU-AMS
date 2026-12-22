@@ -124,5 +124,20 @@ describe('Traditional Analytics API Integration Tests', () => {
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body.data)).toBe(true);
     });
+
+    it('GET /api/analytics/dashboard?surveyId=... and /api/admin/reports/data?surveyId=... support per-survey filtering', async () => {
+      const analyticsRes = await request(app)
+        .get('/api/analytics/dashboard?surveyId=non-existent-survey-id')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(analyticsRes.status).toBe(200);
+      expect(analyticsRes.body.data.overallEmployment.totalAlumni).toBe(0);
+
+      const reportDataRes = await request(app)
+        .get('/api/admin/reports/data?reportType=Tracer%20Study%20Reports&surveyId=non-existent-survey-id')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(reportDataRes.status).toBe(200);
+      expect(reportDataRes.body.data.scope).toContain('Survey:');
+      expect(Array.isArray(reportDataRes.body.data.data)).toBe(true);
+    });
   });
 });

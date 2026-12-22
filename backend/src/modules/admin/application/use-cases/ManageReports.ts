@@ -1,12 +1,43 @@
 import prisma from '../../../../core/config/db';
 
 export class ManageReports {
+  private async resolveSurveyScope(surveyId?: string): Promise<{
+    cleanSurveyId?: string;
+    surveyTitle?: string;
+    respondentIds: string[] | null;
+  }> {
+    const cleanSurveyId =
+      surveyId && surveyId !== 'ALL' && surveyId !== 'All' ? String(surveyId) : undefined;
+    if (!cleanSurveyId) {
+      return { cleanSurveyId: undefined, surveyTitle: undefined, respondentIds: null };
+    }
+
+    const [surveyRecord, responses] = await Promise.all([
+      prisma.survey.findUnique({ where: { id: cleanSurveyId }, select: { title: true } }).catch(() => null),
+      prisma.surveyResponse.findMany({ where: { surveyId: cleanSurveyId }, select: { alumniId: true } }).catch(() => []),
+    ]);
+
+    const respondentIds = Array.from(
+      new Set(responses.map((r: any) => r.alumniId).filter(Boolean))
+    );
+
+    return {
+      cleanSurveyId,
+      surveyTitle: surveyRecord?.title || cleanSurveyId,
+      respondentIds,
+    };
+  }
+
   // 1. Calculate Real Institutional Report Metrics directly from PostgreSQL DB
-  async getReportsMetrics() {
+  async getReportsMetrics(surveyId?: string) {
+    const { respondentIds } = await this.resolveSurveyScope(surveyId);
+    const alumniScopeWhere: any = respondentIds !== null ? { id: { in: respondentIds } } : {};
+
     // a. Employment Rate: Employed alumni / total alumni profiles
-    const totalAlumni = await prisma.alumniProfile.count().catch(() => 0);
+    const totalAlumni = await prisma.alumniProfile.count({ where: alumniScopeWhere }).catch(() => 0);
     const employedAlumni = await prisma.alumniProfile.count({
       where: {
+        ...alumniScopeWhere,
         OR: [
           { employmentStatus: 'EMPLOYED' },
           { employmentStatus: 'SELF_EMPLOYED' },
@@ -27,11 +58,13 @@ export class ManageReports {
 
     // c. Mapped Countries (distinct nationalities and location addresses across database)
     const alumniList = await prisma.alumniProfile.findMany({
+      where: alumniScopeWhere,
       select: { address: true, nationality: true },
       take: 500,
     }).catch(() => []);
 
     const experiences = await prisma.workExperience.findMany({
+      where: respondentIds !== null ? { alumniId: { in: respondentIds } } : undefined,
       select: { location: true },
       take: 500,
     }).catch(() => []);
@@ -76,14 +109,36 @@ export class ManageReports {
   }
 
   // 2. Fetch Structured Live Report Data for custom PDF building / downloading
-  async getReportData(reportType: string, departmentId?: string, timeframe?: string) {
+  async getReportData(reportType: string, departmentId?: string, timeframe?: string, surveyId?: string) {
+    const surveyScope = await this.resolveSurveyScope(surveyId);
+    const pkg = await this.buildReportPackage(reportType, departmentId, timeframe, surveyScope);
+    if (surveyScope.cleanSurveyId) {
+      return {
+        ...pkg,
+        scope: `${pkg.scope} · Survey: ${surveyScope.surveyTitle}`,
+      };
+    }
+    return pkg;
+  }
+
+  private async buildReportPackage(
+    reportType: string,
+    departmentId: string | undefined,
+    timeframe: string | undefined,
+    surveyScope: { cleanSurveyId?: string; surveyTitle?: string; respondentIds: string[] | null }
+  ) {
     const deptWhere = departmentId && departmentId !== 'ALL' ? { departmentId } : {};
+    const { cleanSurveyId, respondentIds } = surveyScope;
+    const alumniWhere: any = {
+      ...deptWhere,
+      ...(respondentIds !== null ? { id: { in: respondentIds } } : {}),
+    };
 
     switch (reportType) {
       // --- 1. EMPLOYMENT DOMAIN (8 Reports) ---
       case 'Employment Rate Reports': {
         const alumni = await prisma.alumniProfile.findMany({
-          where: deptWhere,
+          where: alumniWhere,
           include: {
             department: { select: { name: true, code: true } },
             experiences: { take: 1, orderBy: { createdAt: 'desc' } },
@@ -113,7 +168,7 @@ export class ManageReports {
 
       case 'Salary Analysis Reports': {
         const alumni = await prisma.alumniProfile.findMany({
-          where: deptWhere,
+          where: alumniWhere,
           include: {
             department: { select: { name: true } },
             experiences: { take: 1 },
@@ -142,7 +197,7 @@ export class ManageReports {
 
       case 'Time-to-Placement Velocity Reports': {
         const alumni = await prisma.alumniProfile.findMany({
-          where: deptWhere,
+          where: alumniWhere,
           include: {
             department: { select: { name: true } },
             experiences: { take: 1, orderBy: { startDate: 'asc' } },
@@ -182,8 +237,12 @@ export class ManageReports {
 
       case 'Department Performance Benchmark Reports': {
         const depts = await prisma.department.findMany({
+          where: departmentId && departmentId !== 'ALL' ? { id: departmentId } : undefined,
           include: {
-            alumniProfiles: { select: { employmentStatus: true } },
+            alumniProfiles: {
+              where: respondentIds !== null ? { id: { in: respondentIds } } : undefined,
+              select: { employmentStatus: true },
+            },
             _count: { select: { alumniProfiles: true } },
           },
         }).catch(() => []);
@@ -195,7 +254,7 @@ export class ManageReports {
           return {
             departmentCode: d.code,
             departmentName: d.name,
-            totalAlumni: d._count.alumniProfiles,
+            totalAlumni: respondentIds !== null ? total : d._count.alumniProfiles,
             employedCount: employed,
             employmentRate: `${empRate}%`,
             accreditationRating: empRate >= 80 ? 'EXCEEDS STANDARDS (ABET)' : empRate >= 50 ? 'MEETS STANDARDS' : 'DEVELOPING',
@@ -214,7 +273,7 @@ export class ManageReports {
 
       case 'Graduate Salary Growth & Promotion Trajectory Reports': {
         const alumni = await prisma.alumniProfile.findMany({
-          where: deptWhere,
+          where: alumniWhere,
           take: 200,
           include: {
             department: { select: { name: true } },
@@ -332,6 +391,7 @@ export class ManageReports {
       // --- 2. TRACER STUDIES DOMAIN (9 Reports) ---
       case 'Geographic Distribution Reports': {
         const alumni = await prisma.alumniProfile.findMany({
+          where: alumniWhere,
           select: {
             studentId: true,
             fullName: true,
@@ -362,6 +422,7 @@ export class ManageReports {
 
       case 'Graduate Migration & Brain Drain Reports': {
         const alumni = await prisma.alumniProfile.findMany({
+          where: alumniWhere,
           select: {
             studentId: true,
             fullName: true,
@@ -392,6 +453,7 @@ export class ManageReports {
 
       case 'Gender & Equity Outcome Reports': {
         const alumni = await prisma.alumniProfile.findMany({
+          where: alumniWhere,
           take: 200,
           select: {
             studentId: true,
@@ -422,6 +484,7 @@ export class ManageReports {
 
       case 'Tracer Survey Response & Completion Audit Reports': {
         const batchYearsData = await prisma.alumniProfile.findMany({
+          where: alumniWhere,
           select: { graduationYear: true },
           distinct: ['graduationYear'],
           orderBy: { graduationYear: 'desc' },
@@ -433,16 +496,23 @@ export class ManageReports {
         const rows = [];
 
         for (const year of yearsToUse) {
+          const yearDeptFilter: any = { ...deptWhere, graduationYear: year };
           const totalTargetAlumni = await prisma.alumniProfile.count({
-            where: { graduationYear: year },
+            where: yearDeptFilter,
           }).catch(() => 0);
 
           const responsesCount = await prisma.surveyResponse.count({
-            where: { alumni: { graduationYear: year } },
+            where: {
+              ...(cleanSurveyId ? { surveyId: cleanSurveyId } : {}),
+              alumni: yearDeptFilter,
+            },
           }).catch(() => 0);
 
           const assignmentsCount = await prisma.surveyAssignment.count({
-            where: { alumni: { graduationYear: year } },
+            where: {
+              ...(cleanSurveyId ? { surveyId: cleanSurveyId } : {}),
+              alumni: yearDeptFilter,
+            },
           }).catch(() => 0);
 
           const completionPct = totalTargetAlumni > 0 ? Math.round((responsesCount / totalTargetAlumni) * 100) : 0;
@@ -469,6 +539,10 @@ export class ManageReports {
 
       case 'Tracer Study Reports': {
         const responses = await prisma.surveyResponse.findMany({
+          where: {
+            ...(cleanSurveyId ? { surveyId: cleanSurveyId } : {}),
+            ...(departmentId && departmentId !== 'ALL' ? { alumni: { departmentId } } : {}),
+          },
           take: 200,
           include: {
             alumni: { select: { fullName: true, studentId: true, department: { select: { name: true } } } },
@@ -497,6 +571,7 @@ export class ManageReports {
 
       case 'Postgraduate & Academic Progression Reports': {
         const alumni = await prisma.alumniProfile.findMany({
+          where: alumniWhere,
           take: 200,
           include: {
             department: { select: { name: true } },
@@ -525,6 +600,7 @@ export class ManageReports {
 
       case 'Regional State Placement Distribution Reports': {
         const alumni = await prisma.alumniProfile.findMany({
+          where: alumniWhere,
           select: {
             studentId: true,
             fullName: true,
@@ -577,6 +653,7 @@ export class ManageReports {
 
       case 'Alumni Career Satisfaction & Retention Index Reports': {
         const alumni = await prisma.alumniProfile.findMany({
+          where: alumniWhere,
           select: {
             studentId: true,
             fullName: true,
